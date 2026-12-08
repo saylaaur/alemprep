@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import type { ResolvedQuestion } from '@/lib/lessons/catalog';
 import { answeredCount, correctCount, fill, type LessonProgress } from '@/lib/lessons/progress';
 import { playSound } from '@/lib/sound/ui-sounds';
-import { QuestionCard } from './QuestionCard';
+import { encodeMatchDraft, QuestionCard, type MatchDraft } from './QuestionCard';
 import type { LessonLabels } from './labels';
 
 export function PracticeSection({
@@ -31,6 +31,7 @@ export function PracticeSection({
   const focusTarget = useRef<'question' | 'feedback' | null>(null);
   const [position, setPosition] = useState<number | null>(null);
   const [draft, setDraft] = useState<number>();
+  const [matchDraft, setMatchDraft] = useState<MatchDraft>([]);
   const done = answeredCount(problems, progress);
   const right = correctCount(problems, progress);
   const firstUnanswered = problems.findIndex((problem) => progress.answers[problem.id] === undefined);
@@ -38,11 +39,13 @@ export function PracticeSection({
   const active = position ?? Math.max(0, firstUnanswered);
   const q = problems[active];
   const selected = q ? progress.answers[q.id] : undefined;
-  const canCheck = ready && draft !== undefined && (!q?.multi || draft !== 0);
+  const pendingAnswer = q?.rows ? encodeMatchDraft(matchDraft) : draft;
+  const canCheck = ready && pendingAnswer !== undefined && (!q?.multi || pendingAnswer !== 0);
 
   const move = (index: number) => {
     if (index === active) return;
     setDraft(undefined);
+    setMatchDraft([]);
     setPosition(index);
   };
 
@@ -58,13 +61,18 @@ export function PracticeSection({
     setDraft((value) => q.multi ? (value ?? 0) ^ (1 << index) : index);
   };
 
+  const chooseMatch = (row: number, index: number) => {
+    if (!ready || !q?.rows || selected !== undefined || index >= q.options.length) return;
+    setMatchDraft(([first, second]) => row === 0 ? [index, second] : [first, index]);
+  };
+
   const check = () => {
-    if (!canCheck || draft === undefined || !q || selected !== undefined || focusTarget.current === 'feedback') return;
-    const ok = draft === q.correct;
+    if (!canCheck || pendingAnswer === undefined || !q || selected !== undefined || focusTarget.current === 'feedback') return;
+    const ok = pendingAnswer === q.correct;
     focusTarget.current = 'feedback';
     setPosition(active);
     playSound(ok ? 'correct' : 'wrong');
-    onAnswer(q.id, draft);
+    onAnswer(q.id, pendingAnswer);
     if (done + 1 === problems.length) window.setTimeout(() => playSound('complete'), 420);
   };
 
@@ -99,7 +107,13 @@ export function PracticeSection({
       if (index >= q.options.length) return;
       event.preventDefault();
       if (!event.repeat) {
-        choose(index);
+        if (q.rows) {
+          const focusedRow = focusedOption?.closest('[data-practice-match-row]')?.getAttribute('data-practice-match-row');
+          const secondRow = focusedRow ? focusedRow === '2' : matchDraft[0] !== undefined && matchDraft[1] === undefined;
+          chooseMatch(secondRow ? 1 : 0, index);
+        } else {
+          choose(index);
+        }
         panel.current?.focus({ preventScroll: true });
       }
     }
@@ -189,6 +203,7 @@ export function PracticeSection({
           revealed
           disabled={!ready}
           optionDraft={{ value: draft, onChoose: choose }}
+          matchDraft={{ value: matchDraft, onChoose: chooseMatch }}
           feedbackRef={feedback}
           levelLabels={labels.levels}
           heading={fill(labels.question, { n: active + 1 })}
@@ -196,12 +211,13 @@ export function PracticeSection({
           rightLabel={labels.right}
           wrongLabel={labels.wrong}
           multiHint={labels.multiHint}
+          matchHint={labels.matchHint}
         />
       </div>
 
       {!closed && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="hidden text-xs text-muted-foreground sm:block">{fill(labels.hint, { count: q.options.length })}</p>
+          {!q.rows && <p className="hidden text-xs text-muted-foreground sm:block">{fill(labels.hint, { count: q.options.length })}</p>}
           {selected === undefined ? (
             <Button onClick={check} disabled={!canCheck} className="ml-auto min-h-11">{labels.check}</Button>
           ) : (

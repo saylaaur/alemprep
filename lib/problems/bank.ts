@@ -2,7 +2,7 @@ import { z } from 'zod';
 import math from './bank/math.json';
 import physics from './bank/physics.json';
 import informatics from './bank/informatics.json';
-import { shuffleMask, shuffleOptions } from '@/lib/lessons/shuffle';
+import { MATCH_BASE, shuffleMask, shuffleMatch, shuffleOptions } from '@/lib/lessons/shuffle';
 import type { ResolvedQuestion } from '@/lib/lessons/catalog';
 import type { Locale } from '@/types/db';
 
@@ -15,8 +15,10 @@ const side = z
   .object({
     context: text.optional(),
     question: text,
-    options: z.array(z.string().trim().min(1).max(200)).min(5).max(6),
-    /** single — всегда 0 (верный первым, перемешивает сайт); multi — маска верных. */
+    /** Только для kind = match: две строки, к каждой ученик подбирает вариант. */
+    rows: z.array(text).length(2).optional(),
+    options: z.array(z.string().trim().min(1).max(200)).min(4).max(6),
+    /** single — всегда 0 (верный первым, перемешивает сайт); multi — маска верных; match — выбор(A) + 8 · выбор(B). */
     correct: z.number().int().min(0),
     solution: text,
   })
@@ -29,16 +31,31 @@ export const bankItemSchema = z
     subject: z.enum(['math', 'physics', 'informatics']),
     topic: z.string().regex(/^[a-z0-9-]+$/),
     level: z.enum(['easy', 'medium', 'hard']),
-    kind: z.enum(['single', 'multi']),
+    kind: z.enum(['single', 'multi', 'match']),
     /** Задачи одного контекстного блока: показываются подряд и в одном наборе. */
     group: z.string().optional(),
+    /** Рисунок к задаче — SVG из генератора (подписи общие для ru/kk). Показывается как картинка, скрипты не выполняются. */
+    figure: z
+      .string()
+      .max(12000)
+      .refine((s) => s.startsWith('<svg') && !/<script|on[a-z]+=|javascript:/i.test(s), 'figure: только простой SVG')
+      .optional(),
     ru: side,
     kk: side.optional(),
   })
   .strict()
-  .refine((it) => (it.kind === 'single' ? it.ru.correct === 0 : it.ru.correct > 0 && it.ru.correct < 1 << it.ru.options.length), {
-    message: 'correct не соответствует kind',
+  .refine((it) => [it.ru, it.kk].every((s) => s === undefined || correctFits(it.kind, s)), {
+    message: 'correct или rows не соответствуют kind',
   });
+
+function correctFits(kind: 'single' | 'multi' | 'match', s: { options: string[]; correct: number; rows?: string[] }): boolean {
+  const n = s.options.length;
+  if (kind === 'single') return s.correct === 0 && !s.rows;
+  if (kind === 'multi') return s.correct > 0 && s.correct < 1 << n && !s.rows;
+  const a = s.correct % MATCH_BASE;
+  const b = Math.floor(s.correct / MATCH_BASE);
+  return s.rows !== undefined && a < n && b < n && a !== b;
+}
 
 export type BankItem = z.infer<typeof bankItemSchema>;
 
@@ -80,19 +97,22 @@ function units(topic: string, items: BankItem[]): BankItem[][] {
   return out;
 }
 
-/** Наборы темы: до SET_SIZE задач, контекстный блок никогда не разрывается. */
+/**
+ * Наборы темы: до SET_SIZE задач, контекстный блок никогда не разрывается и в наборе не больше одного блока.
+ * Раскладка «первый подходящий»: одиночные задачи добивают наборы, где для целого блока не хватило места,
+ * поэтому наборы не обрываются на 10–12 задачах.
+ */
 function sets(topic: string, items: BankItem[]): BankItem[][] {
-  const out: BankItem[][] = [];
-  let cur: BankItem[] = [];
+  const out: { items: BankItem[]; hasBlock: boolean }[] = [];
   for (const u of units(topic, items)) {
-    if (cur.length > 0 && cur.length + u.length > SET_SIZE) {
-      out.push(cur);
-      cur = [];
-    }
-    cur.push(...u);
+    const block = u.length > 1 || u[0]?.group !== undefined;
+    const target = out.find((s) => s.items.length + u.length <= SET_SIZE && !(block && s.hasBlock));
+    if (target) {
+      target.items.push(...u);
+      target.hasBlock ||= block;
+    } else out.push({ items: [...u], hasBlock: block });
   }
-  if (cur.length) out.push(cur);
-  return out;
+  return out.map((s) => s.items);
 }
 
 /**
@@ -111,7 +131,12 @@ export function setCount(topic: string, items: BankItem[] = BANK): number {
 export function resolveBankItem(it: BankItem, locale: Locale): ResolvedQuestion {
   const side = (locale === 'kk' && it.kk) || it.ru;
   const multi = it.kind === 'multi';
-  const s = multi ? shuffleMask(it.id, side.options, side.correct) : shuffleOptions(it.id, side.options, side.correct);
+  const s =
+    it.kind === 'match'
+      ? shuffleMatch(it.id, side.options, side.correct)
+      : multi
+        ? shuffleMask(it.id, side.options, side.correct)
+        : shuffleOptions(it.id, side.options, side.correct);
   return {
     id: it.id,
     level: it.level,
@@ -121,5 +146,7 @@ export function resolveBankItem(it: BankItem, locale: Locale): ResolvedQuestion 
     correct: s.correct,
     ...(multi ? { multi: true } : {}),
     ...(side.context ? { context: side.context } : {}),
+    ...(side.rows ? { rows: side.rows } : {}),
+    ...(it.figure ? { figure: it.figure } : {}),
   };
 }

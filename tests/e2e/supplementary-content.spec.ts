@@ -138,7 +138,7 @@ test('problem sets check an answer on Enter and resume after reload', async ({ p
     await db.execute("UPDATE public.profiles SET second_subject = 'physics' WHERE id = $1", [pupil.id]);
     await loginAs(page, pupil);
     await page.setViewportSize({ width: 320, height: 740 });
-    await page.goto('/kk/problems/radicals-and-expressions');
+    await page.goto('/kk/problems/radicals-and-expressions?set=1');
     const practice = page.getByRole('region', { name: /жиынтықтың/ });
     const options = practice.getByRole('group').getByRole('button');
     const feedback = practice.getByRole('status');
@@ -172,17 +172,29 @@ test('problem sets check an answer on Enter and resume after reload', async ({ p
     await expect(continueSet).toBeVisible();
     await continueSet.focus();
     await continueSet.press('Enter');
-    await expect(page).toHaveURL(/\/kk\/problems\/radicals-and-expressions\?set=1$/);
+    await expect(page).toHaveURL(/\/kk\/problems\/radicals-and-expressions\?set=2$/);
     await expect(practice.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // The same question moved sets and its correct option moved from E to D.
+    await page.evaluate(actorId => {
+      localStorage.setItem(
+        `alemprep:topic:${actorId}:radicals-and-expressions:set0:v1`,
+        JSON.stringify({ answers: { 'math.rad.product-of-roots#005': 4 } }),
+      );
+    }, pupil.id);
+    await page.reload();
+    await expect(practice.getByRole('tab').nth(1)).toHaveAttribute('aria-selected', 'true');
+    await practice.getByRole('tab').first().click();
+    await expect(practice.getByRole('status')).toContainText('Дұрыс!');
 
     await page.goto('/ru/problems/calculus-and-modeling');
     const mathSet = page.getByRole('region', { name: /Набор 1 из/ });
     const mathQuestions = mathSet.getByRole('tab');
-    await mathQuestions.nth(5).click();
+    await mathQuestions.nth(4).click();
     await page.keyboard.press('ArrowRight');
-    await expect(mathQuestions.nth(6)).toBeFocused();
-    await expect(mathQuestions.nth(6)).toHaveAttribute('aria-selected', 'true');
+    await expect(mathQuestions.nth(5)).toBeFocused();
+    await expect(mathQuestions.nth(5)).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Tab');
     await expect(mathSet.getByRole('tabpanel')).toBeFocused();
     const multiOptions = mathSet.getByRole('group').getByRole('button');
@@ -194,6 +206,21 @@ test('problem sets check an answer on Enter and resume after reload', async ({ p
     await expect(multiOptions.nth(1)).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Enter');
     await expect(mathSet.getByRole('status')).toBeFocused();
+
+    await page.goto('/ru/problems/trigonometry');
+    const trigSet = page.getByRole('region', { name: /Набор 1 из/ });
+    await trigSet.getByRole('tab').nth(6).click();
+    const firstRow = trigSet.locator('[data-practice-match-row="1"]');
+    const secondRow = trigSet.locator('[data-practice-match-row="2"]');
+    const check = trigSet.getByRole('button', { name: 'Проверить', exact: true });
+    await expect(check).toBeDisabled();
+    await firstRow.getByRole('button', { name: 'A', exact: true }).press('Space');
+    await expect(check).toBeDisabled();
+    await secondRow.getByRole('button', { name: 'B', exact: true }).press('Space');
+    await expect(check).toBeEnabled();
+    await page.keyboard.press('Enter');
+    await expect(trigSet.getByRole('status')).toBeFocused();
+    await expect(trigSet.getByRole('button', { name: 'Дальше', exact: true })).toBeEnabled();
   } finally {
     await db.close();
   }

@@ -5,6 +5,7 @@ import { Link } from '@/i18n/routing';
 import { TopicPractice } from '@/components/problems/TopicPractice';
 import { buildLessonLabels } from '@/lib/lessons/labels';
 import { resolveBankItem, setCount, topicSet } from '@/lib/problems/bank';
+import { legacyAnswersForSet } from '@/lib/problems/legacy-bank-progress';
 import { getLibrary } from '@/lib/supabase/queries/books';
 import { getActor } from '@/lib/server/actor';
 import { isLocalMode } from '@/lib/data-mode';
@@ -51,7 +52,8 @@ export default async function TopicProblemsPage({
         topic={topic}
         setIndex={set}
         availableSets={total}
-        storageKey={`alemprep:topic:${storageTopic}:set${set}:v1`}
+        topicKey={`alemprep:topic:${storageTopic}`}
+        legacyAnswers={legacyAnswersForSet(problems)}
         problems={problems}
         labels={labels}
         activityUrl={isLocalMode() ? '/api/local/activity' : undefined}

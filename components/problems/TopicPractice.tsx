@@ -8,10 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Link } from '@/i18n/routing';
 import type { LessonLabels } from '@/components/lessons/labels';
 import type { ResolvedQuestion } from '@/lib/lessons/catalog';
-import { EMPTY_PROGRESS, isTopicClosed, parseProgress, type LessonProgress } from '@/lib/lessons/progress';
+import { EMPTY_PROGRESS, isTopicClosed, type LessonProgress } from '@/lib/lessons/progress';
+import { bankProgressKey, loadBankProgress, type LegacyBankAnswer } from '@/lib/problems/browser-progress';
 
 export function TopicPractice({
-  storageKey,
+  topicKey,
+  legacyAnswers,
   topic,
   setIndex,
   availableSets,
@@ -19,7 +21,8 @@ export function TopicPractice({
   labels,
   activityUrl,
 }: {
-  storageKey: string;
+  topicKey: string;
+  legacyAnswers: LegacyBankAnswer[];
   topic: string;
   setIndex: number;
   availableSets: number;
@@ -33,18 +36,29 @@ export function TopicPractice({
 
   useEffect(() => {
     try {
-      setProgress(parseProgress(window.localStorage.getItem(storageKey)));
+      setProgress(loadBankProgress(window.localStorage, topicKey, legacyAnswers));
     } catch {
       setProgress(EMPTY_PROGRESS);
     }
-  }, [storageKey]);
+  }, [topicKey, legacyAnswers]);
 
   const onAnswer = (id: string, index: number) => {
     if (savedProgress === null || savedProgress.answers[id] !== undefined) return;
-    const next = { ...savedProgress, answers: { ...savedProgress.answers, [id]: index } };
+    let latest = savedProgress;
+    try {
+      latest = loadBankProgress(window.localStorage, topicKey, legacyAnswers);
+    } catch {
+      /* Keep the visible progress when storage is unavailable. */
+    }
+    const alreadyAnswered = { ...savedProgress.answers, ...latest.answers };
+    if (alreadyAnswered[id] !== undefined) {
+      setProgress({ ...latest, answers: alreadyAnswered });
+      return;
+    }
+    const next = { ...latest, answers: { ...alreadyAnswered, [id]: index } };
     setProgress(next);
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(next));
+      window.localStorage.setItem(bankProgressKey(topicKey), JSON.stringify(next));
     } catch {
       /* Progress remains available on this page. */
     }
