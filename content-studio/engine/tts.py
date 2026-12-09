@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -18,6 +19,23 @@ VOICES = {  # можно переопределить: TTS_VOICE_RU / TTS_VOICE_
     "elevenlabs": {"ru": "", "kk": ""},  # voice_id задаётся через env
 }
 CHARS_PER_SEC = {"ru": 14.0, "kk": 13.0}
+# ElevenLabs: казахский есть только в v3; русский — в дешёвом Flash v2.5 (0,5 кредита за символ)
+ELEVEN_MODELS = {"ru": "eleven_flash_v2_5", "kk": "eleven_v3"}
+CREDITS_PER_CHAR = {"eleven_flash_v2_5": 0.5, "eleven_turbo_v2_5": 0.5, "eleven_multilingual_v2": 1.0, "eleven_v3": 1.0}
+
+
+def eleven_key() -> str:
+    return os.environ.get("ELEVENLABS_API_KEY") or os.environ.get("ELEVEN_API_KEY", "")
+
+
+def model(lang: str) -> str:
+    if provider() != "elevenlabs":
+        return provider()
+    return os.environ.get(f"ELEVEN_MODEL_{lang.upper()}") or os.environ.get("ELEVEN_MODEL") or ELEVEN_MODELS[lang]
+
+
+def credits(text: str, lang: str) -> float:
+    return len(text) * CREDITS_PER_CHAR.get(model(lang), 1.0) if provider() == "elevenlabs" else 0.0
 
 
 def provider() -> str:
@@ -29,7 +47,7 @@ def voice(lang: str) -> str:
 
 
 def key(text: str, lang: str) -> str:
-    return hashlib.sha1(f"{provider()}|{voice(lang)}|{lang}|{text}".encode()).hexdigest()[:16]
+    return hashlib.sha1(f"{provider()}|{model(lang)}|{voice(lang)}|{lang}|{text}".encode()).hexdigest()[:16]
 
 
 def path_for(text: str, lang: str) -> Path:
@@ -71,14 +89,28 @@ def synth(text: str, lang: str) -> Path:
             "Ocp-Apim-Subscription-Key": k, "Content-Type": "application/ssml+xml",
             "X-Microsoft-OutputFormat": "audio-24khz-96kbitrate-mono-mp3", "User-Agent": "alemprep"})
     elif provider() == "elevenlabs":
-        body = json.dumps({"text": text, "model_id": os.environ.get("ELEVEN_MODEL", "eleven_v3"), "language_code": lang}).encode()
-        req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice(lang)}?output_format=mp3_44100_128", data=body, headers={
-            "xi-api-key": os.environ["ELEVEN_API_KEY"], "Content-Type": "application/json"})
+        if not voice(lang):
+            raise SystemExit(f"нет голоса: задайте TTS_VOICE_{lang.upper()}=<voice_id> (выбрать — через ElevenLabs MCP или сайт)")
+        payload = {"text": text, "model_id": model(lang), "language_code": lang,
+                   "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}
+        req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice(lang)}?output_format=mp3_44100_128", data=json.dumps(payload).encode(),
+                                     headers={"xi-api-key": eleven_key(), "Content-Type": "application/json"})
     else:
         raise SystemExit("TTS=none: озвучка не нужна")
-    with urllib.request.urlopen(req, timeout=120) as r:
-        p.write_bytes(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            p.write_bytes(r.read())
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"TTS {provider()} {e.code}: {e.read()[:300].decode(errors='ignore')}")
     return p
+
+
+def quota():
+    """Остаток кредитов ElevenLabs: (использовано, лимит)."""
+    req = urllib.request.Request("https://api.elevenlabs.io/v1/user/subscription", headers={"xi-api-key": eleven_key()})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        d = json.load(r)
+    return d.get("character_count", 0), d.get("character_limit", 0)
 
 
 def lines(sb: dict, lang: str):
@@ -89,13 +121,37 @@ def lines(sb: dict, lang: str):
                 yield s[lang] if isinstance(s, dict) else s
 
 
-if __name__ == "__main__":
-    sb = json.load(open(sys.argv[1]))
-    langs = sys.argv[2:] or ["ru", "kk"]
-    total = 0
+def stats(sb: dict, langs) -> dict:
+    """Сколько символов и кредитов уйдёт на урок и сколько уже озвучено (в кэше)."""
+    out = {}
     for lang in langs:
-        for t in lines(sb, lang):
-            total += len(t)
-            if provider() != "none":
+        ls = list(lines(sb, lang))
+        chars = sum(len(t) for t in ls)
+        cached = sum(1 for t in ls if path_for(t, lang).exists())
+        new_cr = sum(credits(t, lang) for t in ls if not path_for(t, lang).exists())
+        out[lang] = {"lines": len(ls), "chars": chars, "voiced": cached, "credits_left_to_spend": round(new_cr), "model": model(lang)}
+    return out
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="Озвучка сценария (или только подсчёт)")
+    ap.add_argument("storyboard", nargs="?")
+    ap.add_argument("langs", nargs="*")
+    ap.add_argument("--dry", action="store_true", help="только посчитать символы и кредиты")
+    ap.add_argument("--quota", action="store_true", help="показать остаток кредитов ElevenLabs")
+    a = ap.parse_args()
+    if a.quota:
+        used, lim = quota()
+        print(f"ElevenLabs: использовано {used:,} из {lim:,} кредитов, осталось {lim - used:,}")
+        raise SystemExit
+    sb = json.load(open(a.storyboard))
+    langs = a.langs or ["ru", "kk"]
+    st = stats(sb, langs)
+    for lang, v in st.items():
+        print(f"{sb['id']}.{lang}: {v['lines']} фраз, {v['chars']} символов, модель {v['model']}, к оплате ~{v['credits_left_to_spend']} кредитов")
+    if not a.dry and provider() != "none":
+        for lang in langs:
+            for t in lines(sb, lang):
                 synth(t, lang)
-    print(f"{sb['id']}: {total} символов озвучки ({', '.join(langs)})")
+        print("озвучено")

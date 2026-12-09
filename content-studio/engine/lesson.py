@@ -25,7 +25,19 @@ PALETTE = {"green": G, "yellow": Y, "blue": B, "red": R, "orange": O, "white": W
 config.background_color = BG
 _tpl = TexTemplate(); _tpl.add_to_preamble(r"\usepackage[T2A]{fontenc}\usepackage[utf8]{inputenc}\usepackage{amssymb}")
 config.tex_template = _tpl
-FONT = "Inter Display"
+def _pick_font():
+    try:
+        import manimpango
+        have = set(manimpango.list_fonts())
+    except Exception:
+        have = set()
+    for f in ("Inter Display", "Inter", "Arial", "DejaVu Sans"):
+        if f in have:
+            return f
+    return "Sans"
+
+
+FONT = os.environ.get("LESSON_FONT") or _pick_font()
 LANG = os.environ.get("LANG_LESSON") or os.environ.get("LESSON_LANG") or os.environ.get("LANG", "ru")
 LANG = LANG if LANG in ("ru", "kk") else "ru"
 UI = {"ru": {"notebook": "ЗАПИШИ В ТЕТРАДЬ", "think": "Подумай и выбери ответ", "answer": "Ответ", "example": "Пример", "next": "Дальше — задачи под видео"},
