@@ -36,7 +36,9 @@
     "gen:prune-topics": "tsx --tsconfig tsconfig.scripts.json scripts/content/prune-empty-topics.ts",
     "gen:all": "tsx --tsconfig tsconfig.scripts.json scripts/content/gen-all.ts",
     "gen:translate-all": "tsx --tsconfig tsconfig.scripts.json scripts/content/translate-all.ts",
-    "pilot:check": "tsx --tsconfig tsconfig.scripts.json scripts/pilot/check-readiness.ts"
+    "pilot:check": "tsx --tsconfig tsconfig.scripts.json scripts/pilot/check-readiness.ts",
+    "pilot:stage": "APP_ENV=local NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 LEARNING_V1_ENABLED=true PILOT_TOPICS_ONLY=true node scripts/testing/start-local-e2e-server.mjs --production-build",
+    "pilot:load": "APP_ENV=local NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.100.1",

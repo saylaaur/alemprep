@@ -1,0 +1,276 @@
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createServerClient } from '@supabase/ssr';
+import { chromium } from 'playwright';
+import { z } from 'zod';
+import { createDbHarness, type DbHarness, type TestActor } from '../../tests/db/helpers';
+import type { StartInput, SubmitInput } from '../../lib/learning/contracts';
+import { seedPilotSchoolPair, type PilotSchoolPair } from '../../tests/fixtures/pilot-school';
+import kk from '../../messages/kk.json';
+
+const api = 'http://127.0.0.1:54321';
+const port = process.env.PILOT_LOAD_PORT ?? '3104';
+const cohort = Number(process.env.PILOT_LOAD_STUDENTS ?? '1000');
+const scenario = process.env.PILOT_LOAD_SCENARIO ?? 'paced';
+const pacedWindows = { 10: 2, 100: 8, 500: 30, 1000: 50 };
+const burstWindows = { 10: 1, 100: 1, 500: 2, 1000: 3 };
+const origin = `http://127.0.0.1:${port}`;
+const startedSchema = z.object({ sessions: z.tuple([z.object({
+  id: z.uuid(), items: z.tuple([z.object({ id: z.uuid() })]),
+})]) });
+const receiptSchema = z.object({ sessionId: z.uuid(), score: z.literal(1) });
+const activeSchema = z.object({ status: z.literal('active'), session: z.object({ id: z.uuid() }) });
+const reviewSchema = z.object({ receipt: receiptSchema });
+const resultSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), value: z.unknown() }),
+  z.object({ ok: z.literal(false), error: z.string().regex(/^[a-z-]{1,40}$/) }),
+]);
+
+type BrowserSession = { id: string; cookies: { name: string; value: string; url: string }[]; header: string };
+type ReportTarget = { path: string; pupils: number };
+
+class StepError extends Error {}
+
+async function browserSession(actor: TestActor, anonKey: string): Promise<BrowserSession> {
+  const cookies: BrowserSession['cookies'] = [];
+  const client = createServerClient(api, anonKey, { cookies: {
+    getAll: () => [],
+    setAll: (values: { name: string; value: string }[]) => {
+      cookies.push(...values.map(({ name, value }) => ({ name, value, url: origin })));
+    },
+  } });
+  const { error } = await client.auth.setSession({ access_token: actor.accessToken, refresh_token: actor.refreshToken });
+  if (error || cookies.length === 0) throw new StepError('synthetic-auth-setup');
+  return { id: actor.id, cookies, header: cookies.map(({ name, value }) => `${name}=${encodeURIComponent(value)}`).join('; ') };
+}
+
+async function seedTopic(db: DbHarness, slug: string) {
+  await db.execute(`WITH topic AS (
+    INSERT INTO public.topics (subject_id, slug, name_ru, name_kk)
+    SELECT id, $1, 'Тестовая практика', 'Сынақ жаттығуы' FROM public.subjects WHERE slug = 'math'
+    RETURNING id
+  ), source AS (
+    INSERT INTO public.questions (topic_id, type, language, body, is_published)
+    SELECT id, 'single', 'kk', jsonb_build_object('stem', 'Сынақ сұрағы ' || n,
+      'options', '[{"id":"A","content":"4"},{"id":"B","content":"5"}]'::jsonb, 'correct', 'A'), true
+    FROM topic CROSS JOIN generate_series(1, 20) AS n RETURNING id, body
+  ), versions AS (
+    INSERT INTO public.question_versions (question_id, family_id, revision, locale, type, public_body, grading_body, explanation, content_hash)
+    SELECT id, gen_random_uuid(), 1, 'kk', 'single', body - 'correct', body,
+      '{"blocks":[{"type":"text","value":"2 + 2 = 4"}]}'::jsonb, 'load:' || id::text FROM source RETURNING id
+  ) INSERT INTO public.question_publications (question_version_id, status) SELECT id, 'approved' FROM versions`, [slug]);
+}
+
+async function seedClasses(db: DbHarness, school: PilotSchoolPair, students: BrowserSession[]): Promise<ReportTarget[]> {
+  const reports: ReportTarget[] = [];
+  for (let offset = 0; offset < students.length; offset += 25) {
+    const pupils = students.slice(offset, offset + 25);
+    const groupId = await db.scalar<string>(`WITH class AS (
+      INSERT INTO public.school_groups (school_id, name, locale, status) VALUES ($1, $2, 'kk', 'active') RETURNING id
+    ), school_members AS (
+      INSERT INTO public.school_memberships (school_id, user_id, role)
+      SELECT $1, pupil, 'student' FROM unnest($4::uuid[]) AS pupil RETURNING id
+    ), roster AS (
+      INSERT INTO public.group_memberships (school_id, group_id, school_membership_id)
+      SELECT $1, class.id, school_members.id FROM class CROSS JOIN school_members
+    ) INSERT INTO public.group_teachers (school_id, group_id, school_membership_id)
+    SELECT $1, id, $3 FROM class RETURNING group_id`, [school.schoolA, `Synthetic class ${reports.length + 1}`,
+      school.teacherMembershipA, pupils.map(({ id }) => id)]);
+    reports.push({ path: `/kk/teacher/groups/${groupId}/export`, pupils: pupils.length });
+  }
+  return reports;
+}
+
+// Use a real phone-sized browser once to verify the flow and discover the action IDs for this build.
+async function probePractice(path: string, pupil: BrowserSession) {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.addCookies(pupil.cookies);
+    const page = await context.newPage();
+    const actions = new Set<string>();
+    page.on('request', (request) => {
+      const id = request.headers()['next-action'];
+      if (request.url() === origin + path && request.method() === 'POST' && id) actions.add(id);
+    });
+    await page.goto(origin + path);
+    await page.getByRole('radio', { name: 'A 4', exact: true }).click({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Тексеру', exact: true }).click({ timeout: 15_000 });
+    const score = page.getByTestId('learning-score');
+    await score.waitFor({ timeout: 15_000 });
+    if (actions.size !== 4 || (await score.textContent())?.trim() !== '1 / 1') throw new StepError('practice-probe');
+    return [...actions] as [string, string, string, string];
+  } finally {
+    await browser.close();
+  }
+}
+
+async function callAction<T>(path: string, session: BrowserSession, id: string, input: unknown, output: z.ZodType<T>) {
+  const response = await fetch(origin + path, {
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(18_000),
+    headers: { cookie: session.header, origin, accept: 'text/x-component', 'next-action': id, 'content-type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify([input]),
+  });
+  const body = await response.text();
+  if (!response.ok) throw new StepError(`http-${response.status}`);
+  for (const line of body.split('\n')) {
+    const payload = line.slice(line.indexOf(':') + 1);
+    if (!payload.startsWith('{')) continue;
+    let record: unknown;
+    try { record = JSON.parse(payload); } catch { continue; }
+    const result = resultSchema.safeParse(record);
+    if (!result.success) continue;
+    if (!result.data.ok) throw new StepError(result.data.error);
+    const verified = output.safeParse(result.data.value);
+    if (!verified.success) throw new StepError('unexpected-data');
+    return verified.data;
+  }
+  throw new StepError('unexpected-response');
+}
+
+async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds: number, slug: string, path: string,
+  [start, state, submit, review]: Awaited<ReturnType<typeof probePractice>>, teacher: BrowserSession, reports: ReportTarget[]) {
+  const sessionIds = new Set<string>();
+  const errors = new Map<string, number>();
+  const durations = new Map<string, number[]>();
+  let confirmed = 0;
+  let reviewed = 0;
+
+  async function measure<T>(name: string, run: () => Promise<T>) {
+    const startTime = performance.now();
+    try { return await run(); }
+    catch (error) {
+      const code = error instanceof Error && error.cause && typeof error.cause === 'object' && 'code' in error.cause
+        ? String(error.cause.code) : '';
+      const reason = error instanceof StepError ? error.message : /^[A-Z0-9_]{1,32}$/.test(code) ? code : 'transport-failure';
+      const key = `${name}:${reason}`;
+      errors.set(key, (errors.get(key) ?? 0) + 1);
+      throw error;
+    } finally {
+      const values = durations.get(name) ?? [];
+      values.push(performance.now() - startTime);
+      durations.set(name, values);
+    }
+  }
+
+  const readReport = (target: ReportTarget) => measure('teacherCsv', async () => {
+    const response = await fetch(origin + target.path, { headers: { cookie: teacher.header }, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+    const body = await response.text();
+    if (!response.ok || !body.includes('teacher-self-study-v1')) throw new StepError('unexpected-csv');
+    const rows = body.split('\r\n');
+    const labels = kk.teacher.exportLabels;
+    const readCount = (label: string) => {
+      const prefix = `"${label}",`;
+      const value = rows.find((row) => row.startsWith(prefix))?.slice(prefix.length).match(/^"(\d+)"$/)?.[1];
+      if (value === undefined) throw new StepError('missing-csv-count');
+      return Number(value);
+    };
+    if (readCount(labels.pupils) !== target.pupils) throw new StepError('incorrect-csv-roster');
+    return readCount(labels.active);
+  }).catch(() => null);
+  let pendingReport: Promise<unknown> = Promise.resolve();
+  let nextReport = 0;
+  const timer = setInterval(() => {
+    const target = reports[nextReport++ % reports.length];
+    pendingReport = pendingReport.then(() => readReport(target));
+  }, 7_000);
+  try {
+    await Promise.all(students.map(async (student, index) => {
+      await delay(Math.floor(index * windowSeconds * 1000 / students.length));
+      try {
+        await measure('page', async () => {
+          const response = await fetch(origin + path, { headers: { cookie: student.header }, redirect: 'manual', signal: AbortSignal.timeout(18_000) });
+          if (!response.ok) throw new StepError(`http-${response.status}`);
+          await response.text();
+        });
+        const input: StartInput = { operationId: randomUUID(), locale: 'kk', mode: 'practice', topicSlug: slug };
+        const { sessions: [session] } = await measure('issue', () => callAction(path, student, start, input, startedSchema));
+        sessionIds.add(session.id);
+        await measure('activeState', async () => {
+          const active = await callAction(path, student, state, session.id, activeSchema);
+          if (active.session.id !== session.id) throw new StepError('unexpected-session');
+        });
+        await delay(2800 + (index % 9) * 250);
+        const answer: SubmitInput = { operationId: randomUUID(), sessionId: session.id, answers: [{ itemId: session.items[0].id, answer: 'A', timeSpentMs: 3000 }] };
+        const submitAnswer = async () => {
+          const receipt = await callAction(path, student, submit, answer, receiptSchema);
+          if (receipt.sessionId !== session.id) throw new StepError('unexpected-receipt');
+        };
+        await measure('submit', submitAnswer);
+        confirmed++;
+        if (index % 20 === 0) await measure('retrySameSubmit', submitAnswer);
+        await measure('review', async () => {
+          const result = await callAction(path, student, review, session.id, reviewSchema);
+          if (result.receipt.sessionId !== session.id) throw new StepError('unexpected-review');
+        });
+        reviewed++;
+      } catch { /* The failing step already recorded the aggregate error. */ }
+    }));
+  } finally {
+    clearInterval(timer);
+    await pendingReport;
+  }
+  let reportedActive = 0;
+  for (const target of reports) reportedActive += await readReport(target) ?? 0;
+  const storedAttempts = await db.scalar<number>('SELECT count(*)::int FROM public.attempts WHERE session_id = ANY($1::uuid[])', [[...sessionIds]]);
+  const distinctAttempts = await db.scalar<number>('SELECT count(DISTINCT session_id)::int FROM public.attempts WHERE session_id = ANY($1::uuid[])', [[...sessionIds]]);
+  const p95Ms = Object.fromEntries([...durations].map(([name, times]) => {
+    times.sort((a, b) => a - b);
+    return [name, Math.round(times[Math.ceil(times.length * 0.95) - 1])];
+  }));
+  const passed = reviewed >= Math.ceil(students.length * 0.99) && confirmed === storedAttempts &&
+    storedAttempts === distinctAttempts && reportedActive === storedAttempts &&
+    ![...errors.keys()].some((key) => key.startsWith('teacherCsv:'));
+  console.log(JSON.stringify({ count: students.length, windowSeconds, confirmed, reviewed, storedAttempts,
+    classes: reports.length, reportedActive, duplicateAttempts: storedAttempts - distinctAttempts,
+    errors: Object.fromEntries(errors), p95Ms, passed }));
+  return passed;
+}
+
+async function main() {
+  if (process.env.APP_ENV !== 'local' || process.env.NEXT_PUBLIC_SUPABASE_URL !== api || !/^3[0-9]{3}$/.test(port)) {
+    throw new StepError('loopback-only');
+  }
+  if (![10, 100, 500, 1000].includes(cohort) || !['paced', 'burst'].includes(scenario)) throw new StepError('unsupported-scenario');
+  const defaultWindow = (scenario === 'paced' ? pacedWindows : burstWindows)[cohort as keyof typeof pacedWindows];
+  const seconds = Number(process.env.PILOT_LOAD_WINDOW_SECONDS ?? defaultWindow);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 120) throw new StepError('unsupported-launch-window');
+  const login = await fetch(`${origin}/kk/login`, { redirect: 'manual', signal: AbortSignal.timeout(5_000) });
+  if (!login.ok) throw new StepError('local-app-unavailable');
+  await login.body?.cancel();
+  const status = JSON.parse(execFileSync('./node_modules/.bin/supabase', ['status', '--output', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  if (status.API_URL !== api || typeof status.ANON_KEY !== 'string') throw new StepError('local-auth-unavailable');
+
+  const db = await createDbHarness();
+  try {
+    const school = await seedPilotSchoolPair(db);
+    const slug = `school-load-${randomUUID()}`;
+    const path = `/kk/practice/topic/${slug}`;
+    await seedTopic(db, slug);
+    await db.execute("UPDATE public.profiles SET second_subject = 'physics' WHERE id = $1", [school.studentA.id]);
+    const teacher = await browserSession(school.teacherA, status.ANON_KEY);
+    const actions = await probePractice(path, await browserSession(school.studentA, status.ANON_KEY));
+    const students: BrowserSession[] = [];
+    for (let offset = 0; offset < cohort; offset += 12) {
+      const amount = Math.min(cohort - offset, 12);
+      const results = await Promise.allSettled(Array.from({ length: amount }, async () => browserSession(await db.actor('school-load'), status.ANON_KEY)));
+      for (const result of results) {
+        if (result.status === 'rejected') throw new StepError('synthetic-pupil-provisioning');
+        students.push(result.value);
+      }
+    }
+    await db.execute("UPDATE public.profiles SET second_subject = 'physics', full_name = 'Synthetic pupil' WHERE id = ANY($1::uuid[])", [students.map(({ id }) => id)]);
+    const reports = await seedClasses(db, school, students);
+
+    console.log(JSON.stringify({ prepared: students.length, scenario, windowSeconds: seconds }));
+    if (!await runStage(db, students, seconds, slug, path, actions, teacher, reports)) process.exitCode = 2;
+  } finally {
+    await db.close();
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(`Pilot load could not finish (${error instanceof StepError ? error.message : 'setup-or-cleanup'}).`);
+  process.exitCode = 1;
+});
