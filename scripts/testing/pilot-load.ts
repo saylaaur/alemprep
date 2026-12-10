@@ -36,6 +36,14 @@ type ReportTarget = { path: string; pupils: number };
 
 class StepError extends Error {}
 
+function setupErrorCode(error: unknown): string {
+  if (error instanceof StepError) return error.message;
+  if (error instanceof Error && 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code)) {
+    return error.code;
+  }
+  return 'unexpected-error';
+}
+
 async function browserSession(actor: TestActor, anonKey: string): Promise<BrowserSession> {
   const cookies: BrowserSession['cookies'] = [];
   const client = createServerClient(api, anonKey, { cookies: {
@@ -288,11 +296,16 @@ async function main() {
     console.log(JSON.stringify({ prepared: students.length, scenario, windowSeconds: seconds }));
     if (!await runStage(db, students, seconds, slug, path, actions, teacher, reports)) process.exitCode = 2;
   } finally {
-    await db.close();
+    try {
+      await db.close();
+    } catch (error) {
+      console.error(`Pilot fixture cleanup failed (${setupErrorCode(error)}).`);
+      process.exitCode = 1;
+    }
   }
 }
 
 main().catch((error: unknown) => {
-  console.error(`Pilot load could not finish (${error instanceof StepError ? error.message : 'setup-or-cleanup'}).`);
+  console.error(`Pilot load could not finish (${setupErrorCode(error)}).`);
   process.exitCode = 1;
 });

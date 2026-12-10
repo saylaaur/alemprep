@@ -107,7 +107,7 @@ export async function createDbHarness(): Promise<DbHarness> {
     throw new Error('local Supabase CLI status does not match the guarded test target');
   }
   const dbUrl = assertSafeDbConnectionString(status.DB_URL);
-  return connectSyntheticDbHarness(apiUrl, dbUrl, status);
+  return connectSyntheticDbHarness(apiUrl, dbUrl, status, 'local');
 }
 
 /** Separate entry point for the operator-provisioned, synthetic-only pilot project. */
@@ -131,7 +131,7 @@ export async function createHostedPilotDbHarness(status: Required<LocalSupabaseS
     const claims = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'));
     if (claims.ref !== projectRef || claims.role !== role) throw new Error('staging credentials do not match project');
   }
-  const db = connectSyntheticDbHarness(new URL(status.API_URL), dbUrl, status);
+  const db = connectSyntheticDbHarness(new URL(status.API_URL), dbUrl, status, 'hosted');
   try {
     const realAccounts = await db.scalar<number>(`SELECT count(*)::int FROM auth.users
       WHERE email IS NULL OR email NOT LIKE 'e02-%@example.test'`);
@@ -143,7 +143,7 @@ export async function createHostedPilotDbHarness(status: Required<LocalSupabaseS
   }
 }
 
-function connectSyntheticDbHarness(apiUrl: URL, dbUrl: URL, status: Required<LocalSupabaseStatus>): DbHarness {
+function connectSyntheticDbHarness(apiUrl: URL, dbUrl: URL, status: Required<LocalSupabaseStatus>, target: 'local' | 'hosted'): DbHarness {
   const admin = createClient(apiUrl.origin, status.SERVICE_ROLE_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
@@ -242,11 +242,9 @@ function connectSyntheticDbHarness(apiUrl: URL, dbUrl: URL, status: Required<Loc
       if (closed) return;
       closed = true;
       try {
-        // Pilot assignments deliberately retain history in production. The
-        // harness deletes only its synthetic dependency graph in FK order.
-        // A dedicated transaction uses replica mode solely for this teardown:
-        // production immutability triggers correctly prohibit deleting a
-        // published assignment, while test accounts must not accumulate.
+        // Delete only this run's synthetic dependency graph in FK order.
+        // Local integration tests create immutable assignments. The hosted
+        // self-study benchmark creates none and keeps constraints enabled.
         if (createdUserIds.length > 0) {
           const tables = await pool.query<{ table_name: string }>(
             `SELECT table_name FROM information_schema.tables
@@ -260,7 +258,7 @@ function connectSyntheticDbHarness(apiUrl: URL, dbUrl: URL, status: Required<Loc
           const cleanup = await pool.connect();
           try {
             await cleanup.query('BEGIN');
-            await cleanup.query("SET LOCAL session_replication_role = 'replica'");
+            if (target === 'local') await cleanup.query("SET LOCAL session_replication_role = 'replica'");
             if (existingTables.has('pilot_provision_receipts')) {
               await cleanup.query(
                 `DELETE FROM public.pilot_provision_receipts WHERE operator_id = ANY($1::uuid[])`, [createdUserIds],
