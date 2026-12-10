@@ -5,7 +5,7 @@ describe('workflow security policy', () => {
   it('uses read-only permissions and immutable action revisions without pull_request_target', async () => {
     const report = await inspectWorkflowSecurity();
 
-    expect(report.workflows).toHaveLength(2);
+    expect(report.workflows).toEqual(expect.arrayContaining(['security.yml', 'verify.yml']));
     expect(report.mutableActions).toEqual([]);
     expect(report.pullRequestTargetWorkflows).toEqual([]);
     expect(report.workflowsMissingReadOnlyContents).toEqual([]);

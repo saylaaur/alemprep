@@ -1,6 +1,6 @@
 # School pilot backend and rollout plan
 
-Prepare AlemPrep for 500–1,000 students doing their first class-linked mathematics practice. The critical path is Google sign-in, a class invitation, first practice, a confirmed answer, and the teacher report. Test the path in Kazakh and Russian with a separate synthetic school. Before students use the hosted environment, confirm the hosting decision, the school’s data arrangements, and the operator who can pause the launch.
+Prepare AlemPrep for 10,000 enrolled students and 1,000 simultaneously active practice sessions. Start the school rollout in waves of 500–1,000. The critical path is Google sign-in, a class invitation, first practice, a confirmed answer, and the teacher report. Test the path in Kazakh and Russian with a separate synthetic school. Before students use the hosted environment, confirm the hosting decision, the school’s data arrangements, and the operator who can pause the launch.
 
 ## Implementation and verification
 
@@ -20,8 +20,11 @@ Run a smoke check, the planned launch, and the synchronized stress case from a s
 PILOT_LOAD_STUDENTS=10 npm run pilot:load
 PILOT_LOAD_STUDENTS=500 npm run pilot:load
 PILOT_LOAD_STUDENTS=1000 npm run pilot:load
+PILOT_LOAD_STUDENTS=1000 PILOT_LOAD_ENROLLED=10000 PILOT_LOAD_SCENARIO=concurrent npm run pilot:load
 PILOT_LOAD_STUDENTS=1000 PILOT_LOAD_SCENARIO=burst npm run pilot:load
 ```
+
+The concurrent scenario holds all opened practice sessions until every simulated learner has reached the first problem or recorded a start failure. It then leaves the sessions open for 15 seconds before spreading answer submissions across the same launch window. To pass, all 1,000 must be open together, at least 99% must finish review, attempts must reconcile with no duplicates, and all 40 teacher CSVs must agree with their own class. The burst scenario measures a separate workload where everyone opens the page within three seconds.
 
 The runner prints aggregate timing, errors, and persisted attempt counts. Exit status `2` means the run missed the capacity or correctness gate. Use `PILOT_LOAD_PORT` on both commands to compare a baseline and candidate. Set `PILOT_LOAD_WINDOW_SECONDS` to measure a specific launch window. Run the [recovery suites](../development/setup.md#checks) separately from load. The load run starts with established synthetic accounts. The first-use rehearsal must also cover fresh Google sign-in on the school network.
 

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { createDbHarness, createHostedPilotDbHarness, type DbHarness, type TestActor } from '../../tests/db/helpers';
 import type { StartInput, SubmitInput } from '../../lib/learning/contracts';
 import { seedPilotSchoolPair, type PilotSchoolPair } from '../../tests/fixtures/pilot-school';
+import { seedBackgroundEnrollment } from './pilot-enrollment-fixture';
 import kk from '../../messages/kk.json';
 
 const loopbackApi = 'http://127.0.0.1:54321';
@@ -14,7 +15,10 @@ const hosted = process.env.APP_ENV === 'pilot-staging';
 const api = hosted ? process.env.NEXT_PUBLIC_SUPABASE_URL ?? '' : loopbackApi;
 const port = process.env.PILOT_LOAD_PORT ?? '3104';
 const cohort = Number(process.env.PILOT_LOAD_STUDENTS ?? '1000');
+const enrolled = Number(process.env.PILOT_LOAD_ENROLLED ?? cohort);
 const scenario = process.env.PILOT_LOAD_SCENARIO ?? 'paced';
+const concurrent = scenario === 'concurrent';
+const classSize = 25;
 const pacedWindows = { 10: 2, 100: 8, 500: 30, 1000: 50 };
 const burstWindows = { 10: 1, 100: 1, 500: 2, 1000: 3 };
 const origin = hosted ? process.env.PILOT_STAGING_ORIGIN ?? '' : `http://127.0.0.1:${port}`;
@@ -76,8 +80,8 @@ async function seedTopic(db: DbHarness, slug: string) {
 
 async function seedClasses(db: DbHarness, school: PilotSchoolPair, students: BrowserSession[]): Promise<ReportTarget[]> {
   const reports: ReportTarget[] = [];
-  for (let offset = 0; offset < students.length; offset += 25) {
-    const pupils = students.slice(offset, offset + 25);
+  for (let offset = 0; offset < students.length; offset += classSize) {
+    const pupils = students.slice(offset, offset + classSize);
     const groupId = await db.scalar<string>(`WITH class AS (
       INSERT INTO public.school_groups (school_id, name, locale, status) VALUES ($1, $2, 'kk', 'active') RETURNING id
     ), school_members AS (
@@ -112,7 +116,9 @@ async function probePractice(path: string, pupil: BrowserSession) {
       const id = request.headers()['next-action'];
       if (request.url() === origin + path && request.method() === 'POST' && id) actions.add(id);
     });
-    await page.goto(origin + path);
+    const response = await page.goto(origin + path);
+    if (!response?.ok()) throw new StepError(`practice-probe-http-${response?.status() ?? 0}`);
+    if (new URL(page.url()).pathname !== path) throw new StepError('practice-probe-redirect');
     await page.getByRole('radio', { name: 'A 4', exact: true }).click({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Тексеру', exact: true }).click({ timeout: 15_000 });
     const score = page.getByTestId('learning-score');
@@ -152,8 +158,13 @@ async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds
   const sessionIds = new Set<string>();
   const errors = new Map<string, number>();
   const durations = new Map<string, number[]>();
-  let confirmed = 0;
+  const confirmedByClass = reports.map(() => 0);
   let reviewed = 0;
+  let active = 0;
+  let peakActive = 0;
+  let pendingStarts = students.length;
+  let releaseStarts: () => void;
+  const allStarted = new Promise<void>((resolve) => { releaseStarts = resolve; });
 
   async function measure<T>(name: string, run: () => Promise<T>) {
     const startTime = performance.now();
@@ -196,7 +207,7 @@ async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds
   try {
     await Promise.all(students.map(async (student, index) => {
       await delay(Math.floor(index * windowSeconds * 1000 / students.length));
-      try {
+      const openPractice = async () => {
         await measure('page', async () => {
           const response = await fetch(origin + path, { headers: { ...stagingHeaders, cookie: student.header }, redirect: 'manual', signal: AbortSignal.timeout(18_000) });
           if (!response.ok) throw new StepError(`http-${response.status}`);
@@ -209,14 +220,28 @@ async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds
           const active = await callAction(path, student, state, session.id, activeSchema);
           if (active.session.id !== session.id) throw new StepError('unexpected-session');
         });
-        await delay(2800 + (index % 9) * 250);
+        return session;
+      };
+      const session = await openPractice().catch(() => null).finally(() => {
+        if (--pendingStarts === 0) releaseStarts();
+      });
+      if (!session) return;
+      active++;
+      peakActive = Math.max(active, peakActive);
+      try {
+        if (concurrent) {
+          await allStarted;
+          await delay(15_000 + Math.floor(index * windowSeconds * 1000 / students.length));
+        } else {
+          await delay(2800 + (index % 9) * 250);
+        }
         const answer: SubmitInput = { operationId: randomUUID(), sessionId: session.id, answers: [{ itemId: session.items[0].id, answer: 'A', timeSpentMs: 3000 }] };
         const submitAnswer = async () => {
           const receipt = await callAction(path, student, submit, answer, receiptSchema);
           if (receipt.sessionId !== session.id) throw new StepError('unexpected-receipt');
         };
         await measure('submit', submitAnswer);
-        confirmed++;
+        confirmedByClass[Math.floor(index / classSize)]++;
         if (index % 20 === 0) await measure('retrySameSubmit', submitAnswer);
         await measure('review', async () => {
           const result = await callAction(path, student, review, session.id, reviewSchema);
@@ -224,24 +249,29 @@ async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds
         });
         reviewed++;
       } catch { /* The failing step already recorded the aggregate error. */ }
+      finally { active--; }
     }));
   } finally {
     clearInterval(timer);
     await pendingReport;
   }
-  let reportedActive = 0;
-  for (const target of reports) reportedActive += await readReport(target) ?? 0;
+  const confirmed = confirmedByClass.reduce((total, count) => total + count, 0);
+  const reportedByClass: (number | null)[] = [];
+  for (const target of reports) reportedByClass.push(await readReport(target));
+  const reportedActive = reportedByClass.reduce<number>((total, count) => total + (count ?? 0), 0);
+  const matchedReports = reportedByClass.filter((count, index) => count === confirmedByClass[index]).length;
   const storedAttempts = await db.scalar<number>('SELECT count(*)::int FROM public.attempts WHERE session_id = ANY($1::uuid[])', [[...sessionIds]]);
   const distinctAttempts = await db.scalar<number>('SELECT count(DISTINCT session_id)::int FROM public.attempts WHERE session_id = ANY($1::uuid[])', [[...sessionIds]]);
   const p95Ms = Object.fromEntries([...durations].map(([name, times]) => {
     times.sort((a, b) => a - b);
     return [name, Math.round(times[Math.ceil(times.length * 0.95) - 1])];
   }));
-  const passed = reviewed >= Math.ceil(students.length * 0.99) && confirmed === storedAttempts &&
-    storedAttempts === distinctAttempts && reportedActive === storedAttempts &&
+  const minCompleted = Math.ceil(students.length * 0.99);
+  const passed = reviewed >= minCompleted && (!concurrent || peakActive === students.length) && confirmed === storedAttempts &&
+    storedAttempts === distinctAttempts && matchedReports === reports.length &&
     ![...errors.keys()].some((key) => key.startsWith('teacherCsv:'));
-  console.log(JSON.stringify({ count: students.length, windowSeconds, confirmed, reviewed, storedAttempts,
-    classes: reports.length, reportedActive, duplicateAttempts: storedAttempts - distinctAttempts,
+  console.log(JSON.stringify({ count: students.length, enrolled, windowSeconds, peakActive, confirmed, reviewed, storedAttempts,
+    classes: reports.length, matchedReports, reportedActive, duplicateAttempts: storedAttempts - distinctAttempts,
     errors: Object.fromEntries(errors), p95Ms, passed }));
   return passed;
 }
@@ -253,8 +283,9 @@ async function main() {
   if (!hosted && (process.env.APP_ENV !== 'local' || process.env.NEXT_PUBLIC_SUPABASE_URL !== api || !/^3[0-9]{3}$/.test(port))) {
     throw new StepError('loopback-only');
   }
-  if (![10, 100, 500, 1000].includes(cohort) || !['paced', 'burst'].includes(scenario)) throw new StepError('unsupported-scenario');
-  const defaultWindow = (scenario === 'paced' ? pacedWindows : burstWindows)[cohort as keyof typeof pacedWindows];
+  if (![10, 100, 500, 1000].includes(cohort) || !['paced', 'burst', 'concurrent'].includes(scenario)) throw new StepError('unsupported-scenario');
+  if (enrolled !== cohort && enrolled !== 10_000) throw new StepError('unsupported-enrollment');
+  const defaultWindow = (scenario === 'burst' ? burstWindows : pacedWindows)[cohort as keyof typeof pacedWindows];
   const seconds = Number(process.env.PILOT_LOAD_WINDOW_SECONDS ?? defaultWindow);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 120) throw new StepError('unsupported-launch-window');
   const login = await fetch(`${origin}/kk/login`, { headers: stagingHeaders, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
@@ -267,6 +298,7 @@ async function main() {
   if (status.API_URL !== api || typeof status.ANON_KEY !== 'string') throw new StepError('pilot-auth-unavailable');
 
   const db = hosted ? await createHostedPilotDbHarness(status, process.env.PILOT_STAGING_REF ?? '') : await createDbHarness();
+  let cleanBackground: (() => Promise<void>) | undefined;
   try {
     const school = await seedPilotSchoolPair(db);
     const slug = `school-load-${randomUUID()}`;
@@ -292,10 +324,17 @@ async function main() {
     }
     await db.execute("UPDATE public.profiles SET second_subject = 'physics', full_name = 'Synthetic pupil' WHERE id = ANY($1::uuid[])", [students.map(({ id }) => id)]);
     const reports = await seedClasses(db, school, students);
+    if (enrolled > cohort) cleanBackground = await seedBackgroundEnrollment(db, enrolled - cohort);
 
-    console.log(JSON.stringify({ prepared: students.length, scenario, windowSeconds: seconds }));
+    console.log(JSON.stringify({ prepared: students.length, enrolled, scenario, windowSeconds: seconds }));
     if (!await runStage(db, students, seconds, slug, path, actions, teacher, reports)) process.exitCode = 2;
   } finally {
+    try {
+      await cleanBackground?.();
+    } catch (error) {
+      console.error(`Background enrollment cleanup failed (${setupErrorCode(error)}).`);
+      process.exitCode = 1;
+    }
     try {
       await db.close();
     } catch (error) {

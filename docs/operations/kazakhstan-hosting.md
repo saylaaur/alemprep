@@ -10,6 +10,8 @@ Use an initial quote of 2–4 vCPU and 4–8 GB RAM for the app, and 4 vCPU, 8�
 
 Article 12 of Kazakhstan’s Law on Personal Data and Their Protection requires personal-data storage in Kazakhstan. Review Article 16 separately for transfers outside the country, including the school’s OAuth, support and monitoring arrangements. Agree who owns and operates the database, and document how students’ data and backups are retained and deleted before enrolling real students. [Official law text, Articles 12 and 16](https://old.adilet.zan.kz/rus/docs/Z1300000094)
 
+A synthetic pilot and teacher walkthrough can run in Frankfurt while the Kazakhstan stack is being prepared. For a live school pilot, arrange Kazakhstan storage before collecting identifiable learner records, including account identifiers, class membership and linked attempts. Resize that infrastructure after the pilot once usage and funding are clearer.
+
 ## Staging and cutover
 
 1. Test the Vercel and Supabase deployment in Frankfurt using only synthetic accounts. The existing hosted database is also in Frankfurt. Keep this temporary staging project isolated from the existing project, report its workload and results separately, and leave the live site on its current release. Vercel and managed Supabase do not list a Kazakhstan compute region. [Vercel regions](https://vercel.com/docs/regions) · [Supabase regions](https://supabase.com/docs/guides/platform/regions)
