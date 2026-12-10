@@ -52,7 +52,9 @@ jobs:
       - name: Apply staging schema
         run: npx supabase db push --db-url "$PILOT_STAGING_DB_URL" --yes
       - run: npx playwright install --with-deps chromium
+        if: env.PILOT_STAGING_VERCEL_BYPASS != ''
       - name: Verify managed staging with synthetic learners
+        if: env.PILOT_STAGING_VERCEL_BYPASS != ''
         run: |
           PILOT_LOAD_STUDENTS=10 ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
           PILOT_LOAD_STUDENTS=1000 ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
