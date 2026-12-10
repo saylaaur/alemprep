@@ -258,6 +258,7 @@
     "signIn": "Войти",
     "signInWithGoogle": "Войти через Google",
     "signInError": "Не удалось войти. Попробуйте ещё раз и выберите свой Google-аккаунт.",
+    "temporarilyUnavailable": "Сервис входа временно недоступен. Обновите страницу через несколько секунд.",
     "signInDescription": "Начни готовиться к ЕНТ за 10 секунд",
     "continueWithoutSignIn": "Продолжить без входа",
     "loading": "Загрузка…"
