@@ -124,6 +124,9 @@ export async function createHostedPilotDbHarness(status: Required<LocalSupabaseS
       dbUrl.search !== '?sslmode=verify-full' || (!sessionPooler && !directHost)) {
     throw new Error('invalid hosted pilot PostgreSQL target');
   }
+  const rootCert = process.env.PILOT_STAGING_DB_CA;
+  if (!rootCert) throw new Error('missing hosted pilot PostgreSQL CA');
+  dbUrl.searchParams.set('sslrootcert', rootCert);
   for (const [key, role] of [[status.ANON_KEY, 'anon'], [status.SERVICE_ROLE_KEY, 'service_role']]) {
     const claims = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'));
     if (claims.ref !== projectRef || claims.role !== role) throw new Error('staging credentials do not match project');
