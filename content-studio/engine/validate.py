@@ -167,7 +167,7 @@ def check(path: Path, fast=False):
         import logging
         import tempfile
         from manim import MathTex, config
-        config.media_dir = os.path.join(tempfile.gettempdir(), "alemprep_validate")
+        config.media_dir = os.path.join(tempfile.gettempdir(), f"alemprep_validate_{os.getpid()}")
         config.verbosity = "ERROR"
         logging.getLogger("manim").setLevel(logging.ERROR)
         sys.path.insert(0, str(HERE))
