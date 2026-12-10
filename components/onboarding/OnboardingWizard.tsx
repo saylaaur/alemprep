@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
-import { Link } from '@/i18n/routing';
+import { Link, useRouter } from '@/i18n/routing';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -45,10 +45,11 @@ function targetScoreHintKey(targetScore: number): string {
   return 'targetScoreHintTop';
 }
 
-export function OnboardingWizard({ topicsOnly = false }: { topicsOnly?: boolean } = {}) {
+export function OnboardingWizard({ topicsOnly = false, practiceTopic }: { topicsOnly?: boolean; practiceTopic?: string } = {}) {
   const t = useTranslations('onboarding');
   const tSubjects = useTranslations('subjects');
   const tBrand = useTranslations('brand');
+  const router = useRouter();
 
   const [step, setStep] = useState<Step>('subject');
   const [second, setSecond] = useState<ExamSecondSubject>(EXAM_SECOND_SUBJECTS[0]);
@@ -75,7 +76,11 @@ export function OnboardingWizard({ topicsOnly = false }: { topicsOnly?: boolean 
     startSaving(async () => {
       const res = await completeOnboarding({ secondSubject: second, examDate, targetScore, dailyGoal });
       if (res.ok) {
-        setStep('done');
+        if (practiceTopic) {
+          router.replace({ pathname: '/practice/topic/[topic]', params: { topic: practiceTopic } });
+        } else {
+          setStep('done');
+        }
       } else {
         setError(t('saveError'));
       }
