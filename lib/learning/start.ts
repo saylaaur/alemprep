@@ -202,7 +202,7 @@ export function createProductionLearningStartService() {
   const replay = createSupabaseLearningReplayClient(admin);
   const history = createSupabasePracticeHistoryClient(admin);
   return createLearningStartService({
-    actorId: async () => (await getActor())?.id ?? null,
+    actorId: async () => (await getActor({ throwOnTemporaryAuthError: true }))?.id ?? null,
     content: createSupabaseLearningContentClient(admin),
     rpc: admin,
     now: () => new Date(),

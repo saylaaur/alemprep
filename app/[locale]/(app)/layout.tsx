@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
-import { createClient } from '@/lib/supabase/server';
+import { isTemporaryAuthError } from '@/lib/supabase/auth-errors';
+import { getRequestAuth } from '@/lib/supabase/request-auth';
 import { getProfile } from '@/lib/supabase/queries';
 import { getTeacherGroups } from '@/lib/supabase/queries/teacher';
 import { isPilotTopicsOnly } from '@/lib/learning/feature-flag';
@@ -26,9 +27,11 @@ export default async function AppLayout({
     );
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect(`/${locale}/login`);
+  const { user, error } = await getRequestAuth();
+  if (!user) {
+    if (isTemporaryAuthError(error)) throw new Error('Authentication is temporarily unavailable');
+    redirect(`/${locale}/login`);
+  }
   const profile = await getProfile();
   const groups = await getTeacherGroups();
   const isTeacher = 'data' in groups && groups.data.groups.length > 0;
@@ -40,7 +43,7 @@ export default async function AppLayout({
   }
 
   return (
-    <AppShell profile={profile} email={user?.email ?? null} isTeacher={isTeacher} topicsOnly={isPilotTopicsOnly()}>
+    <AppShell profile={profile} email={user.email ?? null} isTeacher={isTeacher} topicsOnly={isPilotTopicsOnly()}>
       {children}
     </AppShell>
   );

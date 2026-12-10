@@ -1,4 +1,5 @@
 import { createClient } from './server';
+import { getRequestAuth } from './request-auth';
 import { z } from 'zod';
 import { isLearningEnabled } from '@/lib/learning/feature-flag';
 import { isLocalMode } from '@/lib/data-mode';
@@ -112,11 +113,10 @@ export async function getUnpublishedQuestions(): Promise<UnpublishedQuestion[]> 
 
 export async function getProfile(): Promise<Profile | null> {
   if (isLocalMode()) return localProfile(await readLocalState());
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { client, user } = await getRequestAuth();
   if (!user) return null;
   try {
-    const { data } = await supabase
+    const { data } = await client
       .from('profiles')
       .select('*')
       .eq('id', user.id)
