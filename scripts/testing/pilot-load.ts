@@ -4,18 +4,22 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createServerClient } from '@supabase/ssr';
 import { chromium } from 'playwright';
 import { z } from 'zod';
-import { createDbHarness, type DbHarness, type TestActor } from '../../tests/db/helpers';
+import { createDbHarness, createHostedPilotDbHarness, type DbHarness, type TestActor } from '../../tests/db/helpers';
 import type { StartInput, SubmitInput } from '../../lib/learning/contracts';
 import { seedPilotSchoolPair, type PilotSchoolPair } from '../../tests/fixtures/pilot-school';
 import kk from '../../messages/kk.json';
 
-const api = 'http://127.0.0.1:54321';
+const loopbackApi = 'http://127.0.0.1:54321';
+const hosted = process.env.APP_ENV === 'pilot-staging';
+const api = hosted ? process.env.NEXT_PUBLIC_SUPABASE_URL ?? '' : loopbackApi;
 const port = process.env.PILOT_LOAD_PORT ?? '3104';
 const cohort = Number(process.env.PILOT_LOAD_STUDENTS ?? '1000');
 const scenario = process.env.PILOT_LOAD_SCENARIO ?? 'paced';
 const pacedWindows = { 10: 2, 100: 8, 500: 30, 1000: 50 };
 const burstWindows = { 10: 1, 100: 1, 500: 2, 1000: 3 };
-const origin = `http://127.0.0.1:${port}`;
+const origin = hosted ? process.env.PILOT_STAGING_ORIGIN ?? '' : `http://127.0.0.1:${port}`;
+const bypass = hosted ? process.env.PILOT_STAGING_VERCEL_BYPASS : undefined;
+const stagingHeaders: Record<string, string> = bypass ? { 'x-vercel-protection-bypass': bypass } : {};
 const startedSchema = z.object({ sessions: z.tuple([z.object({
   id: z.uuid(), items: z.tuple([z.object({ id: z.uuid() })]),
 })]) });
@@ -84,10 +88,16 @@ async function seedClasses(db: DbHarness, school: PilotSchoolPair, students: Bro
 
 // Use a real phone-sized browser once to verify the flow and discover the action IDs for this build.
 async function probePractice(path: string, pupil: BrowserSession) {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await chromium.launch({ ...(process.env.CI ? {} : { channel: 'chrome' }), headless: true });
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     await context.addCookies(pupil.cookies);
+    if (bypass) {
+      const response = await context.request.get(`${origin}/kk/login`, {
+        headers: { ...stagingHeaders, 'x-vercel-set-bypass-cookie': 'true' }, maxRedirects: 0,
+      });
+      if (response.status() >= 400) throw new StepError('preview-browser-auth-unavailable');
+    }
     const page = await context.newPage();
     const actions = new Set<string>();
     page.on('request', (request) => {
@@ -109,7 +119,7 @@ async function probePractice(path: string, pupil: BrowserSession) {
 async function callAction<T>(path: string, session: BrowserSession, id: string, input: unknown, output: z.ZodType<T>) {
   const response = await fetch(origin + path, {
     method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(18_000),
-    headers: { cookie: session.header, origin, accept: 'text/x-component', 'next-action': id, 'content-type': 'text/plain;charset=UTF-8' },
+    headers: { ...stagingHeaders, cookie: session.header, origin, accept: 'text/x-component', 'next-action': id, 'content-type': 'text/plain;charset=UTF-8' },
     body: JSON.stringify([input]),
   });
   const body = await response.text();
@@ -155,7 +165,7 @@ async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds
   }
 
   const readReport = (target: ReportTarget) => measure('teacherCsv', async () => {
-    const response = await fetch(origin + target.path, { headers: { cookie: teacher.header }, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+    const response = await fetch(origin + target.path, { headers: { ...stagingHeaders, cookie: teacher.header }, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
     const body = await response.text();
     if (!response.ok || !body.includes('teacher-self-study-v1')) throw new StepError('unexpected-csv');
     const rows = body.split('\r\n');
@@ -180,7 +190,7 @@ async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds
       await delay(Math.floor(index * windowSeconds * 1000 / students.length));
       try {
         await measure('page', async () => {
-          const response = await fetch(origin + path, { headers: { cookie: student.header }, redirect: 'manual', signal: AbortSignal.timeout(18_000) });
+          const response = await fetch(origin + path, { headers: { ...stagingHeaders, cookie: student.header }, redirect: 'manual', signal: AbortSignal.timeout(18_000) });
           if (!response.ok) throw new StepError(`http-${response.status}`);
           await response.text();
         });
@@ -229,20 +239,26 @@ async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds
 }
 
 async function main() {
-  if (process.env.APP_ENV !== 'local' || process.env.NEXT_PUBLIC_SUPABASE_URL !== api || !/^3[0-9]{3}$/.test(port)) {
+  if (hosted && !/^https:\/\/alemprep-staging(?:-[a-z0-9-]+)?\.vercel\.app$/.test(origin)) {
+    throw new StepError('dedicated-staging-origin-required');
+  }
+  if (!hosted && (process.env.APP_ENV !== 'local' || process.env.NEXT_PUBLIC_SUPABASE_URL !== api || !/^3[0-9]{3}$/.test(port))) {
     throw new StepError('loopback-only');
   }
   if (![10, 100, 500, 1000].includes(cohort) || !['paced', 'burst'].includes(scenario)) throw new StepError('unsupported-scenario');
   const defaultWindow = (scenario === 'paced' ? pacedWindows : burstWindows)[cohort as keyof typeof pacedWindows];
   const seconds = Number(process.env.PILOT_LOAD_WINDOW_SECONDS ?? defaultWindow);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 120) throw new StepError('unsupported-launch-window');
-  const login = await fetch(`${origin}/kk/login`, { redirect: 'manual', signal: AbortSignal.timeout(5_000) });
-  if (!login.ok) throw new StepError('local-app-unavailable');
+  const login = await fetch(`${origin}/kk/login`, { headers: stagingHeaders, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+  if (!login.ok) throw new StepError(`pilot-app-http-${login.status}`);
   await login.body?.cancel();
-  const status = JSON.parse(execFileSync('./node_modules/.bin/supabase', ['status', '--output', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
-  if (status.API_URL !== api || typeof status.ANON_KEY !== 'string') throw new StepError('local-auth-unavailable');
+  const status = hosted ? {
+    API_URL: api, ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
+    SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY ?? '', DB_URL: process.env.PILOT_STAGING_DB_URL ?? '',
+  } : JSON.parse(execFileSync('./node_modules/.bin/supabase', ['status', '--output', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  if (status.API_URL !== api || typeof status.ANON_KEY !== 'string') throw new StepError('pilot-auth-unavailable');
 
-  const db = await createDbHarness();
+  const db = hosted ? await createHostedPilotDbHarness(status, process.env.PILOT_STAGING_REF ?? '') : await createDbHarness();
   try {
     const school = await seedPilotSchoolPair(db);
     const slug = `school-load-${randomUUID()}`;
@@ -252,13 +268,19 @@ async function main() {
     const teacher = await browserSession(school.teacherA, status.ANON_KEY);
     const actions = await probePractice(path, await browserSession(school.studentA, status.ANON_KEY));
     const students: BrowserSession[] = [];
-    for (let offset = 0; offset < cohort; offset += 12) {
-      const amount = Math.min(cohort - offset, 12);
+    const batchSize = hosted ? 3 : 12;
+    for (let offset = 0; offset < cohort; offset += batchSize) {
+      const batchStarted = performance.now();
+      const amount = Math.min(cohort - offset, batchSize);
       const results = await Promise.allSettled(Array.from({ length: amount }, async () => browserSession(await db.actor('school-load'), status.ANON_KEY)));
       for (const result of results) {
-        if (result.status === 'rejected') throw new StepError('synthetic-pupil-provisioning');
+        if (result.status === 'rejected') {
+          const rateLimited = result.reason instanceof Error && /rate.?limit|too many/i.test(result.reason.message);
+          throw new StepError(rateLimited ? 'synthetic-auth-rate-limited' : 'synthetic-pupil-provisioning');
+        }
         students.push(result.value);
       }
+      if (hosted && offset + amount < cohort) await delay(Math.max(0, 1_000 - (performance.now() - batchStarted)));
     }
     await db.execute("UPDATE public.profiles SET second_subject = 'physics', full_name = 'Synthetic pupil' WHERE id = ANY($1::uuid[])", [students.map(({ id }) => id)]);
     const reports = await seedClasses(db, school, students);

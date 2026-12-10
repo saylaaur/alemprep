@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Pool, type PoolClient } from 'pg';
-import { assertSafeDbConnectionString, assertSafeDbTestTarget } from './test-target';
+import { assertSafeDbConnectionString, assertSafeDbTestTarget, PRODUCTION_SUPABASE_PROJECT_REF } from './test-target';
 
 const execFileAsync = promisify(execFile);
 
@@ -107,11 +107,44 @@ export async function createDbHarness(): Promise<DbHarness> {
     throw new Error('local Supabase CLI status does not match the guarded test target');
   }
   const dbUrl = assertSafeDbConnectionString(status.DB_URL);
+  return connectSyntheticDbHarness(apiUrl, dbUrl, status);
+}
 
+/** Separate entry point for the operator-provisioned, synthetic-only pilot project. */
+export async function createHostedPilotDbHarness(status: Required<LocalSupabaseStatus>, projectRef: string): Promise<DbHarness> {
+  if (process.env.APP_ENV !== 'pilot-staging' || projectRef === PRODUCTION_SUPABASE_PROJECT_REF ||
+      !/^[a-z]{20}$/.test(projectRef) || status.API_URL !== `https://${projectRef}.supabase.co`) {
+    throw new Error('invalid hosted pilot project');
+  }
+  const dbUrl = new URL(status.DB_URL);
+  const sessionPooler = /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/.test(dbUrl.hostname) &&
+    dbUrl.username === `postgres.${projectRef}`;
+  const directHost = dbUrl.hostname === `db.${projectRef}.supabase.co` && dbUrl.username === 'postgres';
+  if (dbUrl.protocol !== 'postgresql:' || dbUrl.port !== '5432' || dbUrl.pathname !== '/postgres' ||
+      dbUrl.search !== '?sslmode=verify-full' || (!sessionPooler && !directHost)) {
+    throw new Error('invalid hosted pilot PostgreSQL target');
+  }
+  for (const [key, role] of [[status.ANON_KEY, 'anon'], [status.SERVICE_ROLE_KEY, 'service_role']]) {
+    const claims = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    if (claims.ref !== projectRef || claims.role !== role) throw new Error('staging credentials do not match project');
+  }
+  const db = connectSyntheticDbHarness(new URL(status.API_URL), dbUrl, status);
+  try {
+    const realAccounts = await db.scalar<number>(`SELECT count(*)::int FROM auth.users
+      WHERE email IS NULL OR email NOT LIKE 'e02-%@example.test'`);
+    if (realAccounts !== 0) throw new Error('hosted pilot load requires synthetic accounts only');
+    return db;
+  } catch (error) {
+    await db.close();
+    throw error;
+  }
+}
+
+function connectSyntheticDbHarness(apiUrl: URL, dbUrl: URL, status: Required<LocalSupabaseStatus>): DbHarness {
   const admin = createClient(apiUrl.origin, status.SERVICE_ROLE_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const pool = new Pool({ connectionString: dbUrl.toString() });
+  const pool = new Pool({ connectionString: dbUrl.toString(), connectionTimeoutMillis: 8_000 });
   const createdUserIds: string[] = [];
   let closed = false;
 

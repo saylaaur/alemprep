@@ -1,0 +1,58 @@
+name: School pilot staging
+
+on:
+  push:
+    branches: [codex/school-pilot-staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alemprep-synthetic-staging
+  cancel-in-progress: false
+
+jobs:
+  staged-load:
+    if: github.repository == 'saylaaur/alemprep' && github.ref == 'refs/heads/codex/school-pilot-staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: school-pilot-staging
+    env:
+      APP_ENV: pilot-staging
+      PILOT_STAGING_REF: ${{ vars.PILOT_STAGING_REF }}
+      PILOT_STAGING_ORIGIN: ${{ vars.PILOT_STAGING_ORIGIN }}
+      PILOT_STAGING_DB_URL: ${{ secrets.PILOT_STAGING_DB_URL }}
+      PILOT_STAGING_VERCEL_BYPASS: ${{ secrets.PILOT_STAGING_VERCEL_BYPASS }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.PILOT_STAGING_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PILOT_STAGING_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PILOT_STAGING_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - name: Verify the staging database target
+        run: |
+          node <<'NODE'
+          const { PILOT_STAGING_REF: ref, PILOT_STAGING_DB_URL: url, NEXT_PUBLIC_SUPABASE_URL: api } = process.env;
+          if (!/^[a-z]{20}$/.test(ref) || ref === 'euypaocjzcqlapfilrak' || api !== `https://${ref}.supabase.co`) {
+            throw new Error('Invalid staging project');
+          }
+          let database;
+          try { database = new URL(url); } catch { throw new Error('Staging database URL is missing or invalid'); }
+          if (database.protocol !== 'postgresql:' || database.port !== '5432' || database.pathname !== '/postgres' ||
+            database.search !== '?sslmode=verify-full' || database.username !== `postgres.${ref}` ||
+            !/^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/.test(database.hostname)) {
+            throw new Error('Staging database URL does not match the project');
+          }
+          NODE
+      - name: Apply staging schema
+        run: npx supabase db push --db-url "$PILOT_STAGING_DB_URL" --yes
+      - run: npx playwright install --with-deps chromium
+      - name: Verify managed staging with synthetic learners
+        run: |
+          PILOT_LOAD_STUDENTS=10 ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
+          PILOT_LOAD_STUDENTS=1000 ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
