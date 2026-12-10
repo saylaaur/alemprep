@@ -32,8 +32,7 @@ export default async function AppLayout({
     if (isTemporaryAuthError(error)) throw new Error('Authentication is temporarily unavailable');
     redirect(`/${locale}/login`);
   }
-  const profile = await getProfile();
-  const groups = await getTeacherGroups();
+  const [profile, groups] = await Promise.all([getProfile(), getTeacherGroups()]);
   const isTeacher = 'data' in groups && groups.data.groups.length > 0;
 
   // Жёсткий гейт на онбординг — только при СУЩЕСТВУЮЩЕМ профиле: если профиль

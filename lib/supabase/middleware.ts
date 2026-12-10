@@ -42,13 +42,15 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  const { data: { user }, error } = await supabase.auth.getUser();
+  // Verify the token in the proxy. Pages, actions, and exports still check
+  // the current user and permissions before accessing private data.
+  const { data, error } = await supabase.auth.getClaims();
 
   // Парсим путь без locale префикса
   const pathname = request.nextUrl.pathname;
   const isProtected = isProtectedPath(pathname);
 
-  if (isProtected && !user) {
+  if (isProtected && (error || !data?.claims.sub)) {
     const locale = pathname.match(/^\/(ru|kk)/)?.[1] ?? 'ru';
     if (isTemporaryAuthError(error)) {
       // Keep protected data private and let the browser retry with its existing session.
