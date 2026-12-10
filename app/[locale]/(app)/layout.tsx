@@ -2,8 +2,7 @@ import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { isTemporaryAuthError } from '@/lib/supabase/auth-errors';
 import { getRequestAuth } from '@/lib/supabase/request-auth';
-import { getProfile } from '@/lib/supabase/queries';
-import { getTeacherGroups } from '@/lib/supabase/queries/teacher';
+import { getAppShellContext } from '@/lib/supabase/queries/app-shell';
 import { isPilotTopicsOnly } from '@/lib/learning/feature-flag';
 import { isLocalMode } from '@/lib/data-mode';
 import { localProfile } from '@/lib/local/profile';
@@ -32,8 +31,7 @@ export default async function AppLayout({
     if (isTemporaryAuthError(error)) throw new Error('Authentication is temporarily unavailable');
     redirect(`/${locale}/login`);
   }
-  const [profile, groups] = await Promise.all([getProfile(), getTeacherGroups()]);
-  const isTeacher = 'data' in groups && groups.data.groups.length > 0;
+  const { profile, isTeacher } = await getAppShellContext();
 
   // Жёсткий гейт на онбординг — только при СУЩЕСТВУЮЩЕМ профиле: если профиль
   // ещё не создан триггером (null), редирект сюда же зациклился бы.
