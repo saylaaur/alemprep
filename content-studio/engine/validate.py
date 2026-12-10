@@ -132,6 +132,9 @@ def check(path: Path, fast=False):
                     tex_all.add(bd["label"])
         if t == "table":
             for cell in [*sc.get("head", []), *[c for r in sc.get("rows", []) for c in r]]:
+                if isinstance(cell, list):
+                    # движок (L в lesson.py) понимает только строку или {ru, kk}
+                    errs.append(f"{where}: ячейка таблицы списком {cell!r:.50} — нужен {{ru, kk}}")
                 for j, s in enumerate(texts_of(cell)):
                     rich_all[["ru", "kk"][min(j, 1)]].add(s)
     for tx in tex_all:
