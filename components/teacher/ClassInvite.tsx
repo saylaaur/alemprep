@@ -4,15 +4,20 @@ import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { createPilotClassInvite } from '@/lib/supabase/pilot-access-actions';
+import { classInvitePath } from '@/lib/pilot/invite-link';
 
-export function ClassInvite({ groupId }: { groupId: string }) {
+export function ClassInvite({ groupId, practiceTopics }: {
+  groupId: string;
+  practiceTopics: { slug: string; label: string }[];
+}) {
   const t = useTranslations('teacher');
   const locale = useLocale();
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
-  const joinLink = (value: string) => `${window.location.origin}/${locale}/join?code=${encodeURIComponent(value)}`;
+  const [practiceTopic, setPracticeTopic] = useState('');
+  const joinLink = (value: string) => `${window.location.origin}${classInvitePath(locale, value, practiceTopic)}`;
   async function copy(kind: 'code' | 'link', value: string) {
     try { await navigator.clipboard.writeText(value); setCopied(kind); }
     catch { setCopied(null); }
@@ -29,6 +34,18 @@ export function ClassInvite({ groupId }: { groupId: string }) {
   return <section className="rounded-xl border bg-card p-5 space-y-3">
     <h2 className="font-semibold">{t('inviteTitle')}</h2>
     <p className="text-sm text-muted-foreground">{t('inviteHelp')}</p>
+    {practiceTopics.length > 0 && <div className="max-w-md space-y-1">
+      <label htmlFor="class-practice-topic" className="block text-sm font-medium">{t('firstPracticeTopic')}</label>
+      <select
+        id="class-practice-topic"
+        value={practiceTopic}
+        onChange={(event) => { setPracticeTopic(event.target.value); setCopied(null); }}
+        className="w-full rounded-lg border bg-background p-3 text-sm"
+      >
+        <option value="">{t('studentChoosesTopic')}</option>
+        {practiceTopics.map((topic) => <option key={topic.slug} value={topic.slug}>{topic.label}</option>)}
+      </select>
+    </div>}
     <Button onClick={create} disabled={busy}>{busy ? t('loading') : t('createInvite')}</Button>
     {error && <p role="alert" className="text-sm text-destructive">{t('unavailable')}</p>}
     {token && <div className="space-y-4">

@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { getTeacherRoster } from '@/lib/supabase/queries/teacher';
+import { getClassPracticeTopics } from '@/lib/server/class-practice';
 import { summarizeRoster } from '@/lib/teacher/contracts';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ClassInvite } from '@/components/teacher/ClassInvite';
@@ -23,6 +24,7 @@ export default async function TeacherGroupPage({ params }: { params: Promise<{ l
     );
   }
   const roster = result.data;
+  const practiceTopics = await getClassPracticeTopics(locale === 'kk' ? 'kk' : 'ru');
   const summary = summarizeRoster(roster);
   const time = (value: string) => new Intl.DateTimeFormat(locale === 'kk' ? 'kk-KZ' : 'ru-KZ', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Almaty' }).format(new Date(value));
   return <>
@@ -41,7 +43,7 @@ export default async function TeacherGroupPage({ params }: { params: Promise<{ l
       </div>
       <a href={`/${locale}/teacher/groups/${groupId}/export`} className="inline-flex rounded-lg border bg-card px-4 py-2 text-sm font-medium hover:bg-accent">{t('downloadReport')}</a>
       <p className="text-sm text-muted-foreground">{t('exportHelp')}</p>
-      <ClassInvite groupId={groupId} />
+      <ClassInvite groupId={groupId} practiceTopics={practiceTopics} />
     </div>
   </>;
 }
