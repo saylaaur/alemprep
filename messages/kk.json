@@ -258,6 +258,7 @@
     "signIn": "Кіру",
     "signInWithGoogle": "Google арқылы кіру",
     "signInError": "Кіру мүмкін болмады. Қайталап көріп, өз Google аккаунтыңды таңда.",
+    "temporarilyUnavailable": "Кіру қызметі уақытша қолжетімсіз. Бірнеше секундтан кейін бетті қайта жүктеңіз.",
     "signInDescription": "ҰБТ-ға дайындықты 10 секундта баста",
     "continueWithoutSignIn": "Жүйеге кірмей жалғастыру",
     "loading": "Жүктелуде…"

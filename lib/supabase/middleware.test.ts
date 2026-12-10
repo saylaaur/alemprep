@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { isProtectedPath } from './middleware';
+import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js';
+import { NextRequest } from 'next/server';
+import { describe, expect, it, vi } from 'vitest';
+import { isProtectedPath, updateSession } from './middleware';
+
+const { getUser } = vi.hoisted(() => ({ getUser: vi.fn() }));
+vi.mock('@supabase/ssr', () => ({ createServerClient: () => ({ auth: { getUser } }) }));
 
 describe('isProtectedPath', () => {
   it('protects teacher, class join and graph routes in both languages', () => {
@@ -16,5 +21,29 @@ describe('isProtectedPath', () => {
 
   it('does not treat the public landing page as private', () => {
     expect(isProtectedPath('/ru')).toBe(false);
+  });
+});
+
+describe('updateSession', () => {
+  it.each([
+    ['kk', new AuthRetryableFetchError('Socket closed', 0), 'Кіру қызметі уақытша қолжетімсіз'],
+    ['ru', new AuthApiError('Auth database unavailable', 500, 'unexpected_failure'), 'Сервис входа временно недоступен'],
+    ['ru', new AuthApiError('Too many requests', 429, 'over_request_rate_limit'), 'Сервис входа временно недоступен'],
+  ] as const)('returns a retryable response for a transient Auth failure in %s', async (locale, error, message) => {
+    getUser.mockResolvedValueOnce({ data: { user: null }, error });
+    const response = await updateSession(new NextRequest(`https://example.test/${locale}/practice`));
+    expect(response.status).toBe(503);
+    expect(response.headers.get('location')).toBeNull();
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(response.headers.get('Retry-After')).toBe('5');
+    expect(await response.text()).toContain(message);
+  });
+
+  it('keeps the class link through login when the visitor has no session', async () => {
+    getUser.mockResolvedValueOnce({ data: { user: null }, error: new AuthSessionMissingError() });
+    const response = await updateSession(new NextRequest('https://example.test/kk/join?code=synthetic'));
+    expect(response.status).toBe(307);
+    expect(response.headers.get('location')).toBe('https://example.test/kk/login?next=%2Fkk%2Fjoin%3Fcode%3Dsynthetic');
   });
 });
