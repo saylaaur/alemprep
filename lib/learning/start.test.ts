@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLearningStartService } from './start';
+import { createLearningStartService, createPendingPracticeCatalogReader } from './start';
 import type { LearningContentClient, LearningRpcClient } from './repository';
 
 const actorId = '11111111-1111-4111-8111-111111111111';
@@ -42,6 +42,34 @@ function rpcClient(calls: unknown[]): LearningRpcClient {
     },
   };
 }
+
+describe('pending practice catalog reads', () => {
+  it('shares only an overlapping read for the same locale and topic, then fetches again', async () => {
+    const calls: unknown[] = [];
+    let finish!: () => void;
+    const delay = new Promise<void>((resolve) => { finish = resolve; });
+    const content: LearningContentClient = {
+      async readApprovedVersions(locale, selection) {
+        calls.push([locale, selection.topicSlug]);
+        await delay;
+        return { data: null, error: 'synthetic read failure' };
+      },
+    };
+    const read = createPendingPracticeCatalogReader();
+
+    const first = read(content, 'kk', 'radicals');
+    const sameTopic = read(content, 'kk', 'radicals');
+    const otherLocale = read(content, 'ru', 'radicals');
+    const otherTopic = read(content, 'kk', 'fractions');
+    expect(sameTopic).toBe(first);
+    expect(calls).toEqual([['kk', 'radicals'], ['ru', 'radicals'], ['kk', 'fractions']]);
+
+    finish();
+    await Promise.all([first, sameTopic, otherLocale, otherTopic]);
+    await read(content, 'kk', 'radicals');
+    expect(calls).toHaveLength(4);
+  });
+});
 
 describe('learning start service', () => {
   it('checks a matching replay before consulting the mutable approved catalog', async () => {

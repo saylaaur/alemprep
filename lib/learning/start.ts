@@ -28,6 +28,31 @@ import { createLearningService, startPayloadHash } from './service';
 
 type StartFailure = Exclude<LearningError, 'unauthenticated' | 'invalid-input'>;
 type StartRequest = Omit<StartInput, 'operationId'>;
+type PracticeCatalogReader = (
+  client: LearningContentClient,
+  locale: StartRequest['locale'],
+  topicSlug: string,
+) => ReturnType<typeof loadApprovedLearningVersions>;
+
+const readPracticeCatalog: PracticeCatalogReader = (client, locale, topicSlug) =>
+  loadApprovedLearningVersions(client, locale, { topicSlug });
+
+/** Share overlapping reads of the same catalog on one server instance. */
+export function createPendingPracticeCatalogReader(): PracticeCatalogReader {
+  const pending = new Map<string, ReturnType<PracticeCatalogReader>>();
+  return (client, locale, topicSlug) => {
+    const key = `${locale}:${topicSlug}`;
+    const existing = pending.get(key);
+    if (existing) return existing;
+    if (pending.size >= 32) return readPracticeCatalog(client, locale, topicSlug);
+
+    const result = readPracticeCatalog(client, locale, topicSlug).finally(() => pending.delete(key));
+    pending.set(key, result);
+    return result;
+  };
+}
+
+const readProductionPracticeCatalog = createPendingPracticeCatalogReader();
 
 function blueprintTypes(blueprint: readonly { type: QuestionType }[]): QuestionType[] {
   return [...new Set(blueprint.map((part) => part.type))];
@@ -50,6 +75,7 @@ export type LearningStartDependencies = {
   content: LearningContentClient;
   rpc: LearningRpcClient;
   now: () => Date;
+  practiceCatalog?: PracticeCatalogReader;
   /** Families this pupil was already issued in a topic, most recent first. */
   recentPracticeFamilies?: (input: { actorId: string; topicId: string }) => Promise<string[]>;
   /** Injectable only to keep the bounded concurrent-replay test deterministic. */
@@ -78,10 +104,11 @@ async function selectSessions(
   selectionKey: string,
   now: Date,
   recentFamilies: (topicId: string) => Promise<string[]>,
+  practiceCatalog: PracticeCatalogReader,
 ): Promise<SelectedLearningSession[] | { error: StartFailure }> {
   let candidates: ApprovedLearningVersion[];
   if (request.topicSlug) {
-    const result = await loadApprovedLearningVersions(content, request.locale, { topicSlug: request.topicSlug });
+    const result = await practiceCatalog(content, request.locale, request.topicSlug);
     if (isFailure(result)) return result;
     candidates = result;
   } else if (request.second) {
@@ -156,6 +183,7 @@ export function createLearningStartService(dependencies: LearningStartDependenci
       };
       const selected = await selectSessions(
         dependencies.content, request, `${actorId}:${operationId}`, dependencies.now(), recentFamilies,
+        dependencies.practiceCatalog ?? readPracticeCatalog,
       );
       if (isFailure(selected)) return selected;
       const issued = await startLearningRpc(dependencies.rpc, {
@@ -204,6 +232,7 @@ export function createProductionLearningStartService() {
   return createLearningStartService({
     actorId: async () => (await getActor({ throwOnTemporaryAuthError: true }))?.id ?? null,
     content: createSupabaseLearningContentClient(admin),
+    practiceCatalog: readProductionPracticeCatalog,
     rpc: admin,
     now: () => new Date(),
     recentPracticeFamilies: ({ actorId, topicId }) => loadRecentPracticeFamilies(history, actorId, topicId),
