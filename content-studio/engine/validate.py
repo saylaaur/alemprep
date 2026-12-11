@@ -135,6 +135,13 @@ def check(path: Path, fast=False):
                 if isinstance(cell, list):
                     # движок (L в lesson.py) понимает только строку или {ru, kk}
                     errs.append(f"{where}: ячейка таблицы списком {cell!r:.50} — нужен {{ru, kk}}")
+            nrows, ncols = len(sc.get("rows", [])), len(sc.get("head", []))
+            for i, r in enumerate(sc.get("rows", [])):
+                if len(r) != ncols:
+                    errs.append(f"{where}: в строке {i + 1} {len(r)} ячеек, а в шапке {ncols}")
+            for j, b in enumerate(sc.get("beats", [])):
+                if "row" in b and not (isinstance(b["row"], int) and 0 <= b["row"] <= nrows):
+                    errs.append(f"{where}, шаг {j}: row={b['row']}, а строк в таблице {nrows} (0 — шапка)")
                 for j, s in enumerate(texts_of(cell)):
                     rich_all[["ru", "kk"][min(j, 1)]].add(s)
     for tx in tex_all:
