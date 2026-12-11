@@ -64,6 +64,8 @@ The final checked-in runner split 1,000 students into 40 classes and reconciled 
 
 After the proxy switched to verifying signed sessions locally on asymmetric keys, the production-mode local build passed the concurrent scenario with 10,000 enrolled students. All 1,000 practice sessions were open together, all 1,000 saved and completed review, all 40 class reports matched, and there were zero errors or duplicates. The starts were spread over 50 seconds. Local page p95 was 46 ms, answer submission p95 was 26 ms, and teacher CSV p95 was 45 ms.
 
+The follow-up with the single account-context query and cached topic metadata passed both the 100- and 1,000-concurrent local runs on December 11, 2026, against 10,000 enrollments. In the 1,000-student run, all 1,000 completed and all 40 reports matched. There were zero errors or duplicates. Local p95 was 26 ms for the page, 22 ms for answer submission, and 26 ms for teacher CSV. Two earlier local repetitions had connection closures and completed 62 and 112 flows. The latest hosted preview has the follow-up changes. Its 1,000-student capacity gate is pending on the target hosting configuration.
+
 The local candidate passed typecheck, lint, the production build, 1,394 unit tests, 168 database tests, six migration checks on rerun, and 24 browser tests covering the student and teacher flows.
 
 These figures come from synthetic load runs on a single machine. Use the staggered schedule for the school pilot until the hosted staging test measures the agreed launch pattern. Record the final hosting, production release, and school rehearsal evidence in the private operator record.
