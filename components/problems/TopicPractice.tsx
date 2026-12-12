@@ -9,6 +9,7 @@ import { Link } from '@/i18n/routing';
 import type { LessonLabels } from '@/components/lessons/labels';
 import type { ResolvedQuestion } from '@/lib/lessons/catalog';
 import { EMPTY_PROGRESS, isTopicClosed, type LessonProgress } from '@/lib/lessons/progress';
+import { TutorPanel } from './TutorPanel';
 import { bankProgressKey, loadBankProgress, type LegacyBankAnswer } from '@/lib/problems/browser-progress';
 
 export function TopicPractice({
@@ -20,6 +21,7 @@ export function TopicPractice({
   problems,
   labels,
   activityUrl,
+  tutorEnabled = false,
 }: {
   topicKey: string;
   legacyAnswers: LegacyBankAnswer[];
@@ -29,6 +31,8 @@ export function TopicPractice({
   problems: ResolvedQuestion[];
   labels: LessonLabels['practice'];
   activityUrl?: string;
+  /** Показывать ИИ-репетитора (включается на сервере флагом NEXT_PUBLIC_AI_TUTOR_ENABLED). */
+  tutorEnabled?: boolean;
 }) {
   const t = useTranslations('problems');
   const [savedProgress, setProgress] = useState<LessonProgress | null>(null);
@@ -83,6 +87,9 @@ export function TopicPractice({
         ready={savedProgress !== null}
         onAnswer={onAnswer}
         labels={labels}
+        renderBelow={
+          tutorEnabled ? (q, selected) => <TutorPanel key={q.id} problemId={q.id} answered={selected !== undefined} answer={selected} /> : undefined
+        }
         completionAction={
           <Button asChild className="min-h-11 w-full sm:w-auto">
             <Link href={nextSet ?? '/problems'}>
