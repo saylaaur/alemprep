@@ -20,6 +20,7 @@ jobs:
     environment: school-pilot-staging
     env:
       APP_ENV: pilot-staging
+      RUN_PILOT_LOAD: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pilot-load]') }}
       PILOT_STAGING_REF: ${{ vars.PILOT_STAGING_REF }}
       PILOT_STAGING_ORIGIN: ${{ vars.PILOT_STAGING_ORIGIN }}
       PILOT_STAGING_DB_URL: ${{ secrets.PILOT_STAGING_DB_URL }}
@@ -28,6 +29,13 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PILOT_STAGING_ANON_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PILOT_STAGING_SERVICE_KEY }}
     steps:
+      - name: Require preview access for a requested benchmark
+        if: env.RUN_PILOT_LOAD == 'true'
+        run: |
+          if [ -z "$PILOT_STAGING_VERCEL_BYPASS" ]; then
+            echo 'The requested benchmark requires a temporary preview credential in the school-pilot-staging environment.' >&2
+            exit 1
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -62,10 +70,12 @@ jobs:
       - name: Apply staging schema
         run: npx supabase db push --db-url "$PILOT_STAGING_DB_URL&sslrootcert=$PILOT_STAGING_DB_CA" --yes
       - run: npx playwright install --with-deps chromium
-        if: env.PILOT_STAGING_VERCEL_BYPASS != ''
+        if: env.RUN_PILOT_LOAD == 'true'
       - name: Verify managed staging with synthetic learners
-        if: env.PILOT_STAGING_VERCEL_BYPASS != ''
+        if: env.RUN_PILOT_LOAD == 'true'
         run: |
           PILOT_LOAD_STUDENTS=10 ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
+          PILOT_LOAD_STUDENTS=100 PILOT_LOAD_ENROLLED=10000 PILOT_LOAD_SCENARIO=concurrent \
+            ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
           PILOT_LOAD_STUDENTS=1000 PILOT_LOAD_ENROLLED=10000 PILOT_LOAD_SCENARIO=concurrent \
             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts

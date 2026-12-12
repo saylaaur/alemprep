@@ -23,7 +23,10 @@ const pacedWindows = { 10: 2, 100: 8, 500: 30, 1000: 50 };
 const burstWindows = { 10: 1, 100: 1, 500: 2, 1000: 3 };
 const origin = hosted ? process.env.PILOT_STAGING_ORIGIN ?? '' : `http://127.0.0.1:${port}`;
 const bypass = hosted ? process.env.PILOT_STAGING_VERCEL_BYPASS : undefined;
-const stagingHeaders: Record<string, string> = bypass ? { 'x-vercel-protection-bypass': bypass } : {};
+const oidc = hosted && !bypass ? process.env.VERCEL_OIDC_TOKEN : undefined;
+const stagingHeaders: Record<string, string> = bypass
+  ? { 'x-vercel-protection-bypass': bypass }
+  : oidc ? { 'x-vercel-trusted-oidc-idp-token': oidc } : {};
 const startedSchema = z.object({ sessions: z.tuple([z.object({
   id: z.uuid(), items: z.tuple([z.object({ id: z.uuid() })]),
 })]) });
@@ -109,6 +112,16 @@ async function probePractice(path: string, pupil: BrowserSession) {
         headers: { ...stagingHeaders, 'x-vercel-set-bypass-cookie': 'true' }, maxRedirects: 0,
       });
       if (response.status() >= 400) throw new StepError('preview-browser-auth-unavailable');
+    }
+    if (oidc) {
+      // Keep Preview credentials on this origin, including when it redirects.
+      await context.route((url) => url.origin === origin, async (route) => {
+        const response = await route.fetch({
+          headers: { ...await route.request().allHeaders(), ...stagingHeaders },
+          maxRedirects: 0,
+        });
+        await route.fulfill({ response });
+      });
     }
     const page = await context.newPage();
     const actions = new Set<string>();
