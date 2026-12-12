@@ -190,7 +190,13 @@ export function createLearningStartService(dependencies: LearningStartDependenci
         actorId,
         operationId,
         payloadHash,
-        plan: { sessions: selected.map((session) => session.plan) },
+        // Postgres sets the deadline from the same clock that enforces it.
+        plan: {
+          sessions: selected.map(({ plan }) => {
+            const { mode, locale, topicId, subjectId, items, manifestHash, scoringVersion } = plan;
+            return { mode, locale, topicId, subjectId, items, manifestHash, scoringVersion };
+          }),
+        },
       });
       if (isFailure(issued)) {
         if (issued.error !== 'temporarily-unavailable') return issued;

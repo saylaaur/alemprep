@@ -74,7 +74,7 @@ export type StartRpcInput = {
   actorId: string;
   operationId: string;
   payloadHash: string;
-  plan: { sessions: LearningSessionPlan[] };
+  plan: { sessions: (Omit<LearningSessionPlan, 'expiresAt'> & { expiresAt?: string })[] };
 };
 
 const knownStartErrors = new Set<StartRpcError>([
