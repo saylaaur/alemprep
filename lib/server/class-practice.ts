@@ -4,7 +4,10 @@ import { getTopicsForSubject, topicName } from '@/lib/supabase/queries';
 import type { Locale } from '@/types/db';
 
 export async function getClassPracticeTopics(locale: Locale) {
-  if (!isLearningEnabled()) return [];
+  return isLearningEnabled() ? getAvailableMathPracticeTopics(locale) : [];
+}
+
+export async function getAvailableMathPracticeTopics(locale: Locale) {
   try {
     const topics = await getTopicsForSubject('math', locale);
     return topics

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState, useSyncExternalStore, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/routing';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,8 @@ import { CalendarPicker } from './CalendarPicker';
 type Step = 'subject' | 'examDate' | 'targetScore' | 'dailyGoal' | 'done';
 const STEP_ORDER: Step[] = ['subject', 'examDate', 'targetScore', 'dailyGoal'];
 
+const subscribeToHydration = () => () => {};
+
 const SUBJECT_ICONS: Record<ExamSecondSubject, LucideIcon> = {
   physics: Atom,
   informatics: Code2,
@@ -45,7 +47,15 @@ function targetScoreHintKey(targetScore: number): string {
   return 'targetScoreHintTop';
 }
 
-export function OnboardingWizard({ topicsOnly = false, practiceTopic }: { topicsOnly?: boolean; practiceTopic?: string } = {}) {
+export function OnboardingWizard({
+  startPracticeAction,
+  topicsOnly = false,
+  practiceTopic,
+}: {
+  startPracticeAction: (subject: ExamSecondSubject) => Promise<{ ok: false }>;
+  topicsOnly?: boolean;
+  practiceTopic?: string;
+}) {
   const t = useTranslations('onboarding');
   const tSubjects = useTranslations('subjects');
   const tBrand = useTranslations('brand');
@@ -58,9 +68,19 @@ export function OnboardingWizard({ topicsOnly = false, practiceTopic }: { topics
   const [dailyGoal, setDailyGoal] = useState(20);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const subjectControlsDisabled = !hydrated || saving;
 
   const stepIndex = STEP_ORDER.indexOf(step);
   const dateError = examDate.length > 0 && !validateExamDate(examDate);
+
+  const startPractice = () => {
+    setError(null);
+    startSaving(async () => {
+      const result = await startPracticeAction(second);
+      if (result?.ok === false) setError(t('saveError'));
+    });
+  };
 
   const goNext = () => {
     setError(null);
@@ -154,7 +174,7 @@ export function OnboardingWizard({ topicsOnly = false, practiceTopic }: { topics
         <span className="text-sm font-semibold">{tBrand('name')}</span>
       </div>
 
-      <div className="mb-8">
+      {step !== 'subject' && <div className="mb-8">
         <h1 className="text-2xl font-semibold">{t('title')}</h1>
         <div className="mt-4 flex items-center gap-3">
           <div className="flex flex-1 gap-1.5" role="progressbar" aria-valuenow={stepIndex + 1} aria-valuemin={1} aria-valuemax={STEP_ORDER.length}>
@@ -169,11 +189,11 @@ export function OnboardingWizard({ topicsOnly = false, practiceTopic }: { topics
             {t('stepOf', { step: stepIndex + 1, total: STEP_ORDER.length })}
           </span>
         </div>
-      </div>
+      </div>}
 
       {step === 'subject' && (
         <div>
-          <h2 className="text-base font-semibold">{t('subjectStepTitle')}</h2>
+          <h1 className="text-2xl font-semibold">{t('subjectStepTitle')}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t('subjectStepDesc')}</p>
           <div className="mt-5 flex flex-col gap-2.5">
             {EXAM_SECOND_SUBJECTS.map((slug) => {
@@ -184,6 +204,7 @@ export function OnboardingWizard({ topicsOnly = false, practiceTopic }: { topics
                   key={slug}
                   type="button"
                   onClick={() => setSecond(slug)}
+                  disabled={subjectControlsDisabled}
                   aria-pressed={selected}
                   className={cn(
                     'flex items-center gap-3 rounded-xl border px-4 py-3.5 text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/25',
@@ -344,21 +365,31 @@ export function OnboardingWizard({ topicsOnly = false, practiceTopic }: { topics
         </p>
       )}
 
-      <div className="mt-8 flex items-center gap-3">
-        {stepIndex > 0 && (
+      {step === 'subject' ? (
+        <div className="mt-8 flex flex-col gap-2 sm:flex-row">
+          <Button type="button" className="flex-1" onClick={startPractice} disabled={subjectControlsDisabled}>
+            {t(saving ? 'loading' : 'startPractice')}
+            {!saving && <ArrowRight className="h-4 w-4" />}
+          </Button>
+          <Button type="button" variant="ghost" onClick={goNext} disabled={subjectControlsDisabled}>
+            {t('configurePlan')}
+          </Button>
+        </div>
+      ) : (
+        <div className="mt-8 flex items-center gap-3">
           <Button variant="outline" onClick={goBack} disabled={saving}>
             {t('back')}
           </Button>
-        )}
-        <Button
-          className="flex-1"
-          onClick={goNext}
-          disabled={saving || (step === 'examDate' && (!examDate || dateError))}
-        >
-          {saving ? t('loading') : stepIndex === STEP_ORDER.length - 1 ? t('finish') : t('next')}
-          {!saving && <ArrowRight className="h-4 w-4" />}
-        </Button>
-      </div>
+          <Button
+            className="flex-1"
+            onClick={goNext}
+            disabled={saving || (step === 'examDate' && (!examDate || dateError))}
+          >
+            {saving ? t('loading') : stepIndex === STEP_ORDER.length - 1 ? t('finish') : t('next')}
+            {!saving && <ArrowRight className="h-4 w-4" />}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

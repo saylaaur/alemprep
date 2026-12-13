@@ -275,6 +275,8 @@
     "back": "Назад",
     "finish": "Готово",
     "loading": "Сохраняем…",
+    "startPractice": "Начать решать",
+    "configurePlan": "Настроить план",
     "subjectStepTitle": "Выбери пару профильных предметов",
     "subjectStepDesc": "Математика — обязательный первый предмет ЕНТ. Выбери второй.",
     "subjectStepHint": {
