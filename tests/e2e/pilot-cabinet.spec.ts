@@ -169,14 +169,28 @@ test('a new learner can choose a subject and solve a task without filling in the
   const pupil = await db.actor('quick-onboarding');
   const { slug, stem } = await seedOnboardingMathTopic('ru', true);
   await loginAs(page, pupil);
-  await page.goto('/ru/dashboard');
-  await expect(page).toHaveURL('/ru/onboarding');
+  const { promise: scriptsReady, resolve: releaseScripts } = Promise.withResolvers<void>();
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    await scriptsReady;
+    await route.continue();
+  });
+
+  const startButton = page.getByRole('button', { name: 'Начать решать', exact: true });
+  const subjectButton = page.getByRole('button', { name: /Математика \+ Информатика/ });
+  try {
+    await page.goto('/ru/dashboard', { waitUntil: 'commit' });
+    await expect(page).toHaveURL('/ru/onboarding');
+    await expect(subjectButton).toBeDisabled();
+    await expect(startButton).toBeDisabled();
+  } finally {
+    releaseScripts();
+  }
 
   await page.getByRole('button', { name: 'Настроить план', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Когда у тебя ЕНТ?' })).toBeVisible();
   await page.getByRole('button', { name: 'Назад', exact: true }).click();
-  await page.getByRole('button', { name: /Математика \+ Информатика/ }).click();
-  await page.getByRole('button', { name: 'Начать решать', exact: true }).click();
+  await subjectButton.click();
+  await startButton.click();
   await expect(page).toHaveURL(`/ru/practice/topic/${slug}`);
   await expect(page.getByText(stem, { exact: true })).toBeVisible();
   await page.getByRole('radio', { name: 'A 4', exact: true }).click();

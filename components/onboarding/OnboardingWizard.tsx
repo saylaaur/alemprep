@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState, useSyncExternalStore, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/routing';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,8 @@ import { CalendarPicker } from './CalendarPicker';
 
 type Step = 'subject' | 'examDate' | 'targetScore' | 'dailyGoal' | 'done';
 const STEP_ORDER: Step[] = ['subject', 'examDate', 'targetScore', 'dailyGoal'];
+
+const subscribeToHydration = () => () => {};
 
 const SUBJECT_ICONS: Record<ExamSecondSubject, LucideIcon> = {
   physics: Atom,
@@ -66,6 +68,8 @@ export function OnboardingWizard({
   const [dailyGoal, setDailyGoal] = useState(20);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const subjectControlsDisabled = !hydrated || saving;
 
   const stepIndex = STEP_ORDER.indexOf(step);
   const dateError = examDate.length > 0 && !validateExamDate(examDate);
@@ -200,7 +204,7 @@ export function OnboardingWizard({
                   key={slug}
                   type="button"
                   onClick={() => setSecond(slug)}
-                  disabled={saving}
+                  disabled={subjectControlsDisabled}
                   aria-pressed={selected}
                   className={cn(
                     'flex items-center gap-3 rounded-xl border px-4 py-3.5 text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/25',
@@ -363,11 +367,11 @@ export function OnboardingWizard({
 
       {step === 'subject' ? (
         <div className="mt-8 flex flex-col gap-2 sm:flex-row">
-          <Button type="button" className="flex-1" onClick={startPractice} disabled={saving}>
+          <Button type="button" className="flex-1" onClick={startPractice} disabled={subjectControlsDisabled}>
             {t(saving ? 'loading' : 'startPractice')}
             {!saving && <ArrowRight className="h-4 w-4" />}
           </Button>
-          <Button type="button" variant="ghost" onClick={goNext} disabled={saving}>
+          <Button type="button" variant="ghost" onClick={goNext} disabled={subjectControlsDisabled}>
             {t('configurePlan')}
           </Button>
         </div>
