@@ -54,7 +54,7 @@ describe.each(['ru', 'kk'] as const)('%s content availability UI', locale => {
 
 describe.each(['ru', 'kk'] as const)('%s Today primary action', locale => {
   const baseline = {
-    locale, name: 'Example', dailyGoal: null, examDate: null, targetScore: null, baselineScore: null,
+    locale, today: '2026-12-09', name: 'Example', dailyGoal: null, examDate: null, targetScore: null, baselineScore: null,
     g: null, lessons: null, local: false, hasPracticeTopics: true,
   };
 

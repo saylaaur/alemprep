@@ -1,10 +1,9 @@
 import { getTranslations } from 'next-intl/server';
 import { Link } from '@/i18n/routing';
 import { ArrowRight, CalendarClock } from 'lucide-react';
-import type { Gamification } from '@/lib/supabase/queries';
+import type { TodayActivity } from '@/lib/supabase/queries/today';
 import { daysUntilExam, projectedPairScore } from '@/lib/plan';
 import { EXAM_PAIR_MAX_SCORE } from '@/lib/exam';
-import { localDateStr } from '@/lib/streak';
 import { ActivityRings, type RingValue } from './ActivityRings';
 import { StreakWidget } from './StreakWidget';
 import { weekDates } from '@/lib/week';
@@ -16,13 +15,14 @@ const WIDGET = 'glass flex min-w-0 flex-col overflow-hidden rounded-3xl p-5';
 
 export type TodayViewProps = {
   locale: Locale;
+  today: string;
   name: string;
   dailyGoal: number | null;
   examDate: string | null;
   targetScore: number | null;
   /** Балл диагностики (null — диагностики ещё не было). */
   baselineScore: number | null;
-  g: Gamification | null;
+  g: TodayActivity | null;
   local: boolean;
   hasPracticeTopics: boolean;
   /** Кольцо «Уроки»: null — раздел ещё не подключён к данным (подпись «скоро»). */
@@ -37,6 +37,7 @@ export type TodayViewProps = {
  */
 export async function TodayView({
   locale: l,
+  today,
   name,
   dailyGoal,
   examDate,
@@ -55,8 +56,8 @@ export async function TodayView({
     getTranslations('progress'),
   ]);
 
-  const today = localDateStr();
-  const dateLabel = new Date().toLocaleDateString(l === 'kk' ? 'kk-KZ' : 'ru-RU', {
+  const dateLabel = new Date(`${today}T00:00:00Z`).toLocaleDateString(l === 'kk' ? 'kk-KZ' : 'ru-RU', {
+    timeZone: 'UTC',
     weekday: 'long',
     day: 'numeric',
     month: 'long',

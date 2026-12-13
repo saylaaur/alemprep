@@ -1,11 +1,12 @@
 import 'server-only';
 
+import { cache } from 'react';
 import type { Profile } from '@/types/db';
 import { getRequestAuth } from '../request-auth';
 import { getProfile } from '../queries';
 import { getTeacherGroups } from './teacher';
 
-export async function getAppShellContext(): Promise<{ profile: Profile | null; isTeacher: boolean }> {
+export const getAppShellContext = cache(async (): Promise<{ profile: Profile | null; isTeacher: boolean }> => {
   const { client, user } = await getRequestAuth();
   if (!user) return { profile: null, isTeacher: false };
 
@@ -17,4 +18,4 @@ export async function getAppShellContext(): Promise<{ profile: Profile | null; i
   }
   if (error || !data) return { profile: null, isTeacher: false };
   return data;
-}
+});
