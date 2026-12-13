@@ -56,8 +56,9 @@ export async function updateProfileSettings(input: {
   if (Object.keys(update).length === 0) return { ok: true };
 
   if (supabase && user) {
-    const { error } = await supabase.from('profiles').update(update).eq('id', user.id);
+    const { data, error } = await supabase.from('profiles').update(update).eq('id', user.id).select('id');
     if (error) return { ok: false, error: 'temporarily-unavailable' };
+    if (!data?.length) return { ok: false, error: 'update_failed' };
   } else {
     // Без базы настройки живут в cookie браузера.
     try {
