@@ -109,6 +109,19 @@ describe('updateProfileSettings — поля экзамена (после онб
     });
   });
 
+  it('сохраняет выбор предмета для быстрого старта без дополнительных настроек', async () => {
+    h.store = seed();
+    expect(await updateProfileSettings({ secondSubject: 'informatics' })).toEqual({ ok: true });
+    expect(h.store.profiles[0]).toMatchObject({
+      second_subject: 'informatics', exam_date: null, target_score: null, daily_goal: 20,
+    });
+  });
+
+  it('не подтверждает выбор предмета, если не обновилась ни одна строка', async () => {
+    h.store.profiles = [];
+    expect(await updateProfileSettings({ secondSubject: 'physics' })).toEqual({ ok: false, error: 'update_failed' });
+  });
+
   it('невалидный второй предмет — ошибка, профиль не меняется', async () => {
     const res = await updateProfileSettings({ secondSubject: 'chemistry' });
 

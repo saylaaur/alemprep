@@ -279,6 +279,8 @@
     "back": "Артқа",
     "finish": "Дайын",
     "loading": "Сақталуда…",
+    "startPractice": "Есеп шығаруды бастау",
+    "configurePlan": "Жоспарды баптау",
     "subjectStepTitle": "Бейіндік пәндер жұбын таңда",
     "subjectStepDesc": "Математика — ҰБТ-ның міндетті бірінші пәні. Екіншісін таңда.",
     "subjectStepHint": {

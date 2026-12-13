@@ -8,6 +8,29 @@ let db: DbHarness;
 test.beforeEach(async () => { db = await createDbHarness(); });
 test.afterEach(async () => { await db?.close(); });
 
+async function seedOnboardingMathTopic(locale: 'ru' | 'kk', first = false) {
+  const slug = `invite-practice-${crypto.randomUUID()}`;
+  const body = {
+    stem: locale === 'kk' ? 'Сыныптың алғашқы тапсырмасы' : 'Первая задача подготовки',
+    options: [{ id: 'A', content: '4' }, { id: 'B', content: '5' }],
+  };
+  const version = await db.scalar<string>(`WITH topic AS (
+    INSERT INTO public.topics(subject_id,slug,name_ru,name_kk,sort_order)
+    SELECT s.id,$1,'Первая тема','Алғашқы тақырып',
+      CASE WHEN $5::boolean THEN (
+        SELECT LEAST(COALESCE(min(sort_order),0),0)-1 FROM public.topics WHERE subject_id=s.id
+      ) ELSE 0 END
+    FROM public.subjects s WHERE s.slug='math' RETURNING id
+  ), source AS (
+    INSERT INTO public.questions(topic_id,language,type,body,is_published)
+    SELECT id,$4,'single',$2,true FROM topic RETURNING id
+  ) INSERT INTO public.question_versions(question_id,family_id,revision,locale,type,public_body,grading_body,explanation,content_hash)
+  SELECT id,gen_random_uuid(),1,$4,'single',$3,$2,'{"blocks":[{"type":"text","value":"2+2=4"}]}',$1 FROM source
+  RETURNING id`, [slug, JSON.stringify({ ...body, correct: 'A' }), JSON.stringify(body), locale, first]);
+  await db.execute("INSERT INTO public.question_publications(question_version_id,status) VALUES ($1,'approved')", [version]);
+  return { slug, stem: body.stem };
+}
+
 test('new app routes redirect signed-out visitors to login', async ({ page }) => {
   for (const route of ['/ru/teacher', '/ru/join-class', '/kk/visualization']) {
     await page.goto(route);
@@ -95,22 +118,8 @@ test('a classroom invite carries the first Kazakh topic through login and onboar
   const school = await seedPilotSchoolPair(db);
   const pupil = await db.actor('invite-first-topic');
   await db.execute("UPDATE public.profiles SET full_name='Invite practice pupil' WHERE id=$1", [pupil.id]);
-  const slug = `invite-practice-${crypto.randomUUID()}`;
-  const body = {
-    stem: 'Сыныптың алғашқы тапсырмасы',
-    options: [{ id: 'A', content: '4' }, { id: 'B', content: '5' }],
-  };
-  const version = await db.scalar<string>(`WITH topic AS (
-    INSERT INTO public.topics(subject_id,slug,name_ru,name_kk)
-    SELECT id,$1,'Первая тема класса','Сыныптың алғашқы тақырыбы' FROM public.subjects WHERE slug='math'
-    RETURNING id
-  ), source AS (
-    INSERT INTO public.questions(topic_id,language,type,body,is_published)
-    SELECT id,'kk','single',$2,true FROM topic RETURNING id
-  ) INSERT INTO public.question_versions(question_id,family_id,revision,locale,type,public_body,grading_body,explanation,content_hash)
-  SELECT id,gen_random_uuid(),1,'kk','single',$3,$2,'{"blocks":[{"type":"text","value":"2+2=4"}]}',$1 FROM source
-  RETURNING id`, [slug, JSON.stringify({ ...body, correct: 'A' }), JSON.stringify(body)]);
-  await db.execute("INSERT INTO public.question_publications(question_version_id,status) VALUES ($1,'approved')", [version]);
+  const { slug, stem } = await seedOnboardingMathTopic('kk');
+  await seedOnboardingMathTopic('kk', true);
   await expect.poll(async () => {
     const { data } = await db.rpc(school.teacherA, 'pilot_teacher_dashboard_v1', { target_group_id: school.groupA });
     return (data as { group?: { id?: string } } | null)?.group?.id;
@@ -138,15 +147,9 @@ test('a classroom invite carries the first Kazakh topic through login and onboar
   await page.getByRole('button', { name: 'Қосылу', exact: true }).click();
   await page.getByRole('link', { name: 'Тақырыпты ашу', exact: true }).click();
   await expect(page).toHaveURL(`/kk/onboarding?classTopic=${slug}`);
-  const next = page.getByRole('button', { name: 'Келесі', exact: true });
-  await next.click();
-  await page.getByRole('button', { name: 'Келесі ай', exact: true }).click();
-  await page.getByRole('button', { name: /^\d{4}-\d{2}-15$/ }).click();
-  await next.click();
-  await next.click();
-  await page.getByRole('button', { name: 'Дайын', exact: true }).click();
+  await page.getByRole('button', { name: 'Есеп шығаруды бастау', exact: true }).click();
   await expect(page).toHaveURL(`/kk/practice/topic/${slug}`);
-  await expect(page.getByText(body.stem)).toBeVisible();
+  await expect(page.getByText(stem)).toBeVisible();
   await page.getByRole('radio', { name: 'A 4', exact: true }).click();
   await page.getByRole('button', { name: 'Тексеру', exact: true }).click();
   await expect(page.getByTestId('learning-score')).toHaveText('1 / 1');
@@ -158,6 +161,33 @@ test('a classroom invite carries the first Kazakh topic through login and onboar
   const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Invite practice pupil', exact: true }) });
   await expect(row.getByRole('cell').nth(0)).toHaveText('1');
   await expect(row.getByRole('cell').nth(2)).toHaveText('1 / 1');
+});
+
+test('a new learner can choose a subject and solve a task without filling in the study plan', async ({ page }) => {
+  test.skip(process.env.LEARNING_V1_ENABLED !== 'true', 'requires trusted practice');
+  test.setTimeout(120_000);
+  const pupil = await db.actor('quick-onboarding');
+  const { slug, stem } = await seedOnboardingMathTopic('ru', true);
+  await loginAs(page, pupil);
+  await page.goto('/ru/dashboard');
+  await expect(page).toHaveURL('/ru/onboarding');
+
+  await page.getByRole('button', { name: 'Настроить план', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Когда у тебя ЕНТ?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Назад', exact: true }).click();
+  await page.getByRole('button', { name: /Математика \+ Информатика/ }).click();
+  await page.getByRole('button', { name: 'Начать решать', exact: true }).click();
+  await expect(page).toHaveURL(`/ru/practice/topic/${slug}`);
+  await expect(page.getByText(stem, { exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: 'A 4', exact: true }).click();
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect(page.getByTestId('learning-score')).toHaveText('1 / 1');
+  await page.reload();
+  await expect(page.getByTestId('learning-score')).toHaveText('1 / 1');
+
+  expect(await db.scalar('SELECT second_subject FROM public.profiles WHERE id=$1', [pupil.id])).toBe('informatics');
+  expect(await db.scalar('SELECT exam_date IS NULL AND target_score IS NULL FROM public.profiles WHERE id=$1', [pupil.id])).toBe(true);
+  expect(await db.scalar('SELECT count(*)::int FROM public.attempts WHERE user_id=$1 AND integrity_version=1', [pupil.id])).toBe(1);
 });
 
 test('accepted self-study answer survives reload and appears once in the teacher report', async ({ page }) => {
