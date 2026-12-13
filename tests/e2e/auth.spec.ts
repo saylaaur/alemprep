@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createDbHarness, type DbHarness } from '../db/helpers';
 import { loginAs } from './helpers';
+import kk from '../../messages/kk.json';
 
 let db: DbHarness | undefined;
 
@@ -95,6 +96,6 @@ test('cancelled OAuth preserves the class link and shows a localized error', asy
   const url = new URL(page.url());
   expect(url.pathname).toBe('/kk/login');
   expect(url.searchParams.get('next')).toBe(next);
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: kk.auth.signInError })).toBeVisible();
   expect((await page.context().cookies()).find((cookie) => cookie.name === 'alemprep_auth_next')).toBeUndefined();
 });
