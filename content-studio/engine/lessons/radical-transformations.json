@@ -660,12 +660,12 @@
     "kk": "$\\frac{3}{\\sqrt{5} - \\sqrt{2}} = \\ ?$"
    },
    "options": [
-    "$\\sqrt{5} + \\sqrt{2}$",
     "$\\sqrt{5} - \\sqrt{2}$",
     "$\\frac{\\sqrt{5} + \\sqrt{2}}{3}$",
-    "$\\frac{3(\\sqrt{5} + \\sqrt{2})}{7}$"
+    "$\\frac{3(\\sqrt{5} + \\sqrt{2})}{7}$",
+    "$\\sqrt{5} + \\sqrt{2}$"
    ],
-   "correct": 0,
+   "correct": 3,
    "pause": 4,
    "beats": [
     {

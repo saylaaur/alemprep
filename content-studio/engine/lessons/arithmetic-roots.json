@@ -800,12 +800,12 @@
     "kk": "$\\sqrt{(1 - \\sqrt{3})^2} = \\ ?$"
    },
    "options": [
-    "$\\sqrt{3} - 1$",
     "$1 - \\sqrt{3}$",
     "$1 + \\sqrt{3}$",
+    "$\\sqrt{3} - 1$",
     "$2 - \\sqrt{3}$"
    ],
-   "correct": 0,
+   "correct": 2,
    "pause": 4,
    "beats": [
     {

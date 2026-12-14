@@ -701,12 +701,12 @@
     "kk": "Файлдар: data.txt, map.txt, a.txt, card.py, palata.txt. Олардың нешеуі ?a*.txt маскасына сәйкес?"
    },
    "options": [
-    "3",
     "4",
     "5",
-    "6"
+    "6",
+    "3"
    ],
-   "correct": 0,
+   "correct": 3,
    "pause": 5,
    "beats": [
     {
