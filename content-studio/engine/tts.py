@@ -16,7 +16,8 @@ from pathlib import Path
 CACHE = Path(__file__).parent / "cache" / "tts"
 VOICES = {  # можно переопределить: TTS_VOICE_RU / TTS_VOICE_KK
     "azure": {"ru": "ru-RU-DmitryNeural", "kk": "kk-KZ-DauletNeural"},
-    "elevenlabs": {"ru": "", "kk": ""},  # voice_id задаётся через env
+    # выбрано по пробе 10.12.2026: ru — «Mark — Clear & Calm Explainer», kk — «Bauyrzhan»
+    "elevenlabs": {"ru": "n2iz50VefFBYQi0TnddP", "kk": "vY2S8PHajlkrBS0F2Mpt"},
 }
 CHARS_PER_SEC = {"ru": 14.0, "kk": 13.0}
 # ElevenLabs: казахский есть только в v3; русский — в дешёвом Flash v2.5 (0,5 кредита за символ)
