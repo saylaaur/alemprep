@@ -71,6 +71,70 @@ test('teacher creates invite, pupil joins, roster refreshes and foreign class st
   await expect(page.locator('tbody tr')).toHaveCount(2);
 });
 
+test('a student can retry when the join succeeds but its response is lost', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const school = await seedPilotSchoolPair(db);
+  const pupil = await db.actor('join-response-lost');
+  await db.execute("UPDATE public.profiles SET full_name='Pupil with a retried join' WHERE id=$1", [pupil.id]);
+  const { slug, stem } = await seedOnboardingMathTopic('kk');
+  const invite = await db.rpc(school.teacherA, 'pilot_create_group_invite_v1', {
+    operation_id: crypto.randomUUID(), group_id: school.groupA, expires_in_hours: 72, max_uses: 1,
+  });
+  expect(invite.status).toBe(200);
+  const { token, inviteId } = invite.data as { token: string; inviteId: string };
+  expect(token).toMatch(/^[A-Za-z0-9_-]{22,128}$/);
+
+  await loginAs(page, pupil);
+  await page.goto(`/kk/join?code=${token}&topic=${slug}`);
+  const submissions: (string | null)[] = [];
+  await page.route((url) => url.pathname === '/kk/join', async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    submissions.push(request.postData());
+    if (submissions.length > 1) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort();
+  });
+
+  await page.getByRole('button', { name: 'Қосылу', exact: true }).click();
+  await expect(page.getByText('Қосылғаныңыз туралы растау келмеді.', { exact: false })).toBeVisible();
+  await expect(page.getByLabel('Шақыру коды')).toHaveValue(token);
+  const uses = () => db.scalar<number>('SELECT uses FROM public.group_invites WHERE id = $1', [inviteId]);
+  expect(await uses()).toBe(1);
+
+  await page.getByRole('button', { name: 'Қайталау', exact: true }).click();
+  const practiceLink = page.getByRole('link', { name: 'Тақырыпты ашу', exact: true });
+  await expect(practiceLink).toHaveAttribute('href', `/kk/onboarding?classTopic=${slug}`);
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0]).toContain('operationId');
+  expect(submissions[1]).toBe(submissions[0]);
+  expect(await uses()).toBe(1);
+  expect(await db.scalar<number>(`SELECT count(*)::int
+    FROM public.group_memberships gm JOIN public.school_memberships sm ON sm.id = gm.school_membership_id
+    WHERE gm.group_id = $1 AND sm.user_id = $2`, [school.groupA, pupil.id])).toBe(1);
+
+  if (process.env.LEARNING_V1_ENABLED !== 'true') return;
+  await practiceLink.click();
+  await page.getByRole('button', { name: 'Есеп шығаруды бастау', exact: true }).click();
+  await expect(page).toHaveURL(`/kk/practice/topic/${slug}`);
+  await expect(page.getByText(stem, { exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: 'A 4', exact: true }).click();
+  await page.getByRole('button', { name: 'Тексеру', exact: true }).click();
+  await expect(page.getByTestId('learning-score')).toHaveText('1 / 1');
+  await page.reload();
+  await expect(page.getByTestId('learning-score')).toHaveText('1 / 1');
+  expect(await db.scalar('SELECT count(*)::int FROM public.attempts WHERE user_id=$1 AND integrity_version=1', [pupil.id])).toBe(1);
+
+  await loginAs(page, school.teacherA);
+  await page.goto(`/kk/teacher/groups/${school.groupA}`);
+  const row = page.getByRole('row').filter({
+    has: page.getByRole('rowheader', { name: 'Pupil with a retried join', exact: true }),
+  });
+  await expect(row.getByRole('cell').nth(0)).toHaveText('1');
+});
+
 test('a classroom invite carries the first Kazakh topic through login and onboarding', async ({ page }) => {
   test.skip(process.env.LEARNING_V1_ENABLED !== 'true', 'requires trusted practice');
   test.setTimeout(120_000);
