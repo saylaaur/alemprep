@@ -2,6 +2,7 @@ import 'server-only';
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { isTemporaryAuthError } from '@/lib/supabase/auth-errors';
 import { createClient } from '@/lib/supabase/server';
 import type { LearningError, Result } from '@/lib/learning/contracts';
 import { parseJoinInput, type JoinGroupResult } from './contracts';
@@ -31,6 +32,7 @@ export async function joinGroup(raw: unknown): Promise<Result<JoinGroupResult>> 
 
   const supabase = await createClient();
   const { data: auth, error: authError } = await supabase.auth.getUser();
+  if (isTemporaryAuthError(authError)) return failure('temporarily-unavailable');
   if (authError || !auth.user) return failure('unauthenticated');
 
   const { data, error } = await supabase.rpc('pilot_join_group_v1', {
