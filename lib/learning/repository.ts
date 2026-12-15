@@ -68,7 +68,7 @@ export type StartedSessionReference = {
   itemIds: string[];
 };
 
-export type StartedLearningReferences = { sessions: StartedSessionReference[] };
+export type StartedLearningReferences = { sessions: StartedSessionReference[]; newlyIssued?: true };
 
 export type StartRpcInput = {
   actorId: string;
@@ -765,15 +765,23 @@ function startTransportError(error: RpcResponse['error']): StartRpcError {
 export async function startLearningRpc(
   client: LearningRpcClient,
   input: StartRpcInput,
+  confirmFreshness = false,
 ): Promise<StartedLearningReferences | { error: StartRpcError }> {
-  const response = await client.rpc('start_learning_v1', {
+  const args = {
     actor_id: input.actorId,
     operation_id: input.operationId,
     payload_hash: input.payloadHash,
     plan: input.plan,
-  });
+  };
+  const response = await client.rpc(confirmFreshness ? 'start_learning_with_freshness_v1' : 'start_learning_v1', args);
+  // A missing function cannot have written anything. Allow the app and its
+  // additive migration to roll out separately, using the normal replay read.
+  if (confirmFreshness && response.error?.code === 'PGRST202') return startLearningRpc(client, input);
   if (response.error) return { error: startTransportError(response.error) };
-  if (isStartedReferences(response.data)) return response.data;
+  if (isStartedReferences(response.data)) {
+    const { sessions, newlyIssued } = response.data;
+    return confirmFreshness && newlyIssued === true ? { sessions, newlyIssued } : { sessions };
+  }
   const error = rpcError(response.data, knownStartErrors);
   if (error) return { error };
   return { error: 'temporarily-unavailable' };

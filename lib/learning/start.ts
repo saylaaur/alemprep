@@ -2,6 +2,7 @@ import 'server-only';
 
 import { getActor } from '@/lib/server/actor';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { toPublicQuestion } from '@/lib/content/public-question';
 import {
   selectMockExamSessions,
   selectPairedAssessmentSession,
@@ -76,6 +77,7 @@ export type LearningStartDependencies = {
   rpc: LearningRpcClient;
   now: () => Date;
   practiceCatalog?: PracticeCatalogReader;
+  confirmPracticeFreshness?: boolean;
   /** Families this pupil was already issued in a topic, most recent first. */
   recentPracticeFamilies?: (input: { actorId: string; topicId: string }) => Promise<string[]>;
   /** Injectable only to keep the bounded concurrent-replay test deterministic. */
@@ -197,7 +199,7 @@ export function createLearningStartService(dependencies: LearningStartDependenci
             return { mode, locale, topicId, subjectId, items, manifestHash, scoringVersion };
           }),
         },
-      });
+      }, request.mode === 'practice' && dependencies.confirmPracticeFreshness === true);
       if (isFailure(issued)) {
         if (issued.error !== 'temporarily-unavailable') return issued;
         // A duplicate request can time out behind the RPC's per-operation DB
@@ -215,10 +217,21 @@ export function createLearningStartService(dependencies: LearningStartDependenci
         }
         return issued;
       }
-      // Read the issued immutable rows even on the winner path. The RPC can
-      // replay a concurrent winner with an identical expiry but different
-      // version IDs; only the stored session is authoritative for the public
-      // DTO.
+      // The database certifies a new start under the same lock as issuance.
+      // Use our immutable version only in that case. A concurrent winner may
+      // have selected a different version, so reload for every replay.
+      const [reference] = issued.sessions;
+      const version = selected[0]?.versions[0];
+      if (issued.newlyIssued && request.mode === 'practice' && version
+        && issued.sessions.length === 1 && reference?.mode === 'practice' && reference.itemIds.length === 1) {
+        const [itemId] = reference.itemIds;
+        return { sessions: [{
+          id: reference.id,
+          mode: reference.mode,
+          expiresAt: reference.expiresAt,
+          items: [{ id: itemId!, position: 0, question: toPublicQuestion(version) }],
+        }] };
+      }
       const replayedIssue = await dependencies.findReplay({ actorId, operationId, payloadHash });
       if (isFailure(replayedIssue)) return replayedIssue;
       return replayedIssue ?? { error: 'temporarily-unavailable' };
@@ -239,6 +252,7 @@ export function createProductionLearningStartService() {
     actorId: async () => (await getActor({ throwOnTemporaryAuthError: true }))?.id ?? null,
     content: createSupabaseLearningContentClient(admin),
     practiceCatalog: readProductionPracticeCatalog,
+    confirmPracticeFreshness: true,
     rpc: admin,
     now: () => new Date(),
     recentPracticeFamilies: ({ actorId, topicId }) => loadRecentPracticeFamilies(history, actorId, topicId),

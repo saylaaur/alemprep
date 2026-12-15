@@ -138,6 +138,32 @@ describe('learning start service', () => {
     expect(replayCalls).toBe(2);
   });
 
+  it('returns the public question for a certified fresh practice without reloading the issued session', async () => {
+    const rpcCalls: string[] = [];
+    let replayCalls = 0;
+    const service = createLearningStartService({
+      actorId: async () => actorId,
+      content: contentClient([]),
+      rpc: { async rpc(name) {
+        rpcCalls.push(name);
+        return { data: { newlyIssued: true, sessions: [
+          { id: sessionId, mode: 'practice', expiresAt: '2026-09-22T12:00:00.000Z', itemIds: [itemId] },
+        ] }, error: null };
+      } },
+      now: () => new Date('2026-09-22T10:00:00.000Z'),
+      confirmPracticeFreshness: true,
+      findReplay: async () => { replayCalls++; return null; },
+    });
+
+    const result = await service.startLearning({ operationId, locale: 'kk', mode: 'practice', topicSlug: 'radicals-and-expressions' });
+    expect(result).toMatchObject({ ok: true, value: { sessions: [{ id: sessionId, items: [
+      { id: itemId, position: 0, question: { id: versionId, locale: 'kk', body: { stem: 'Сұрақ' } } },
+    ] }] } });
+    expect(JSON.stringify(result)).not.toContain('correct');
+    expect(rpcCalls).toEqual(['start_learning_with_freshness_v1']);
+    expect(replayCalls).toBe(1);
+  });
+
   it('passes the pupil practice history of the topic to selection and survives a failed read', async () => {
     const historyCalls: unknown[] = [];
     const rpcCalls: unknown[] = [];

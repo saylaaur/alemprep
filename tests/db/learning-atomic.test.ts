@@ -136,6 +136,40 @@ describe('L02 atomic learning RPC', () => {
     )).toBe(1);
   });
 
+  it('marks exactly one concurrent practice start as fresh and keeps the wrapper service-only', async () => {
+    db = await createDbHarness();
+    const actor = await db.actor('learning-fresh-start');
+    actorIds.push(actor.id);
+    const [firstPlan, secondPlan] = await Promise.all([seedApprovedVersion(db), seedApprovedVersion(db)]);
+    const name = 'start_learning_with_freshness_v1';
+    const operationId = crypto.randomUUID();
+    const args = (seeded: SeededLearning) => ({
+      actor_id: actor.id,
+      operation_id: operationId,
+      payload_hash: 'start:freshness',
+      plan: startPlan(seeded),
+    });
+
+    expect((await db.rpc(actor, name, args(firstPlan))).status).toBeGreaterThanOrEqual(400);
+    expect((await db.rpc('anon', name, args(firstPlan))).status).toBeGreaterThanOrEqual(400);
+    const [first, second] = await Promise.all([
+      db.rpc('service', name, args(firstPlan)),
+      db.rpc('service', name, args(secondPlan)),
+    ]);
+    expect(first.status, JSON.stringify(first.data)).toBe(200);
+    expect(second.status, JSON.stringify(second.data)).toBe(200);
+    const responses = [first.data, second.data] as { newlyIssued: boolean; sessions: { id: string }[] }[];
+    expect(responses.map(({ newlyIssued }) => newlyIssued)).toEqual(expect.arrayContaining([true, false]));
+    expect(responses[0]!.sessions).toEqual(responses[1]!.sessions);
+    expect(await db.scalar(
+      'SELECT count(*)::int FROM public.sessions WHERE user_id = $1 AND operation_id = $2', [actor.id, operationId],
+    )).toBe(1);
+    const winner = first.data as { newlyIssued: boolean; sessions: { id: string }[] };
+    expect(await db.scalar(
+      'SELECT question_version_id FROM public.session_items WHERE session_id = $1', [winner.sessions[0]!.id],
+    )).toBe(winner.newlyIssued ? firstPlan.versionId : secondPlan.versionId);
+  });
+
   it('accepts concurrent retries once and creates one trusted learning fact', async () => {
     db = await createDbHarness();
     const actor = await db.actor('learning-atomic-concurrency');
