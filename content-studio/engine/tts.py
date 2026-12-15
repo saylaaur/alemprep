@@ -19,7 +19,7 @@ VOICES = {  # можно переопределить: TTS_VOICE_RU / TTS_VOICE_
     # выбрано по пробе 10.12.2026: ru — «Mark — Clear & Calm Explainer», kk — «Bauyrzhan»
     "elevenlabs": {"ru": "n2iz50VefFBYQi0TnddP", "kk": "vY2S8PHajlkrBS0F2Mpt"},
 }
-CHARS_PER_SEC = {"ru": 14.0, "kk": 13.0}
+CHARS_PER_SEC = {"ru": 13.5, "kk": 15.5}  # замер на пробе 10.12.2026 (Mark flash v2.5, Bauyrzhan v3)
 # ElevenLabs: казахский есть только в v3; русский — в дешёвом Flash v2.5 (0,5 кредита за символ)
 ELEVEN_MODELS = {"ru": "eleven_flash_v2_5", "kk": "eleven_v3"}
 CREDITS_PER_CHAR = {"eleven_flash_v2_5": 0.5, "eleven_turbo_v2_5": 0.5, "eleven_multilingual_v2": 1.0, "eleven_v3": 1.0}
