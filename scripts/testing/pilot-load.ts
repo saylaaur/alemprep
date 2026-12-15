@@ -129,7 +129,13 @@ async function probePractice(path: string, pupil: BrowserSession) {
       const id = request.headers()['next-action'];
       if (request.url() === origin + path && request.method() === 'POST' && id) actions.add(id);
     });
-    const response = await page.goto(origin + path);
+    let response = await page.goto(origin + path);
+    if (hosted && response?.status() === 503) {
+      // This browser probe runs before the measured cohort. Keep its retry visible in the run log.
+      console.log(JSON.stringify({ probe: 'practice-page', httpStatus: 503, retrying: true }));
+      await delay(5_000);
+      response = await page.goto(origin + path);
+    }
     if (!response?.ok()) throw new StepError(`practice-probe-http-${response?.status() ?? 0}`);
     if (new URL(page.url()).pathname !== path) throw new StepError('practice-probe-redirect');
     await page.getByRole('radio', { name: 'A 4', exact: true }).click({ timeout: 30_000 });
