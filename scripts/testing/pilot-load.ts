@@ -191,7 +191,10 @@ async function runStage(db: DbHarness, students: BrowserSession[], windowSeconds
     catch (error) {
       const code = error instanceof Error && error.cause && typeof error.cause === 'object' && 'code' in error.cause
         ? String(error.cause.code) : '';
-      const reason = error instanceof StepError ? error.message : /^[A-Z0-9_]{1,32}$/.test(code) ? code : 'transport-failure';
+      let reason = 'transport-failure';
+      if (error instanceof StepError) reason = error.message;
+      else if (error instanceof Error && error.name === 'TimeoutError') reason = 'timeout';
+      else if (/^[A-Z0-9_]{1,32}$/.test(code)) reason = code;
       const key = `${name}:${reason}`;
       errors.set(key, (errors.get(key) ?? 0) + 1);
       throw error;
