@@ -4,6 +4,12 @@ on:
   push:
     branches: [codex/school-pilot-staging]
   workflow_dispatch:
+    inputs:
+      max_students:
+        description: Largest cohort to run
+        type: choice
+        default: '1000'
+        options: ['10', '100', '500', '1000']
 
 permissions:
   contents: read
@@ -24,15 +30,18 @@ jobs:
       PILOT_STAGING_REF: ${{ vars.PILOT_STAGING_REF }}
       PILOT_STAGING_ORIGIN: ${{ vars.PILOT_STAGING_ORIGIN }}
       PILOT_STAGING_DB_URL: ${{ secrets.PILOT_STAGING_DB_URL }}
-      PILOT_STAGING_VERCEL_BYPASS: ${{ secrets.PILOT_STAGING_VERCEL_BYPASS }}
+      PILOT_LOAD_MAX_STUDENTS: ${{ inputs.max_students || '1000' }}
       NEXT_PUBLIC_SUPABASE_URL: ${{ vars.PILOT_STAGING_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PILOT_STAGING_ANON_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PILOT_STAGING_SERVICE_KEY }}
     steps:
       - name: Require preview access for a requested benchmark
         if: env.RUN_PILOT_LOAD == 'true'
+        env:
+          VERCEL_OIDC_TOKEN: ${{ secrets.PILOT_STAGING_VERCEL_OIDC_TOKEN }}
+          PILOT_STAGING_VERCEL_BYPASS: ${{ secrets.PILOT_STAGING_VERCEL_BYPASS }}
         run: |
-          if [ -z "$PILOT_STAGING_VERCEL_BYPASS" ]; then
+          if [ -z "$VERCEL_OIDC_TOKEN" ] && [ -z "$PILOT_STAGING_VERCEL_BYPASS" ]; then
             echo 'The requested benchmark requires a temporary preview credential in the school-pilot-staging environment.' >&2
             exit 1
           fi
@@ -73,9 +82,17 @@ jobs:
         if: env.RUN_PILOT_LOAD == 'true'
       - name: Verify managed staging with synthetic learners
         if: env.RUN_PILOT_LOAD == 'true'
+        env:
+          VERCEL_OIDC_TOKEN: ${{ secrets.PILOT_STAGING_VERCEL_OIDC_TOKEN }}
+          PILOT_STAGING_VERCEL_BYPASS: ${{ secrets.PILOT_STAGING_VERCEL_BYPASS }}
         run: |
+          case "$PILOT_LOAD_MAX_STUDENTS" in
+            10|100|500|1000) ;;
+            *) echo 'Unsupported pilot cohort.' >&2; exit 1 ;;
+          esac
           PILOT_LOAD_STUDENTS=10 ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
-          PILOT_LOAD_STUDENTS=100 PILOT_LOAD_ENROLLED=10000 PILOT_LOAD_SCENARIO=concurrent \
-            ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
-          PILOT_LOAD_STUDENTS=1000 PILOT_LOAD_ENROLLED=10000 PILOT_LOAD_SCENARIO=concurrent \
-            ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
+          for students in 100 500 1000; do
+            if [ "$students" -gt "$PILOT_LOAD_MAX_STUDENTS" ]; then break; fi
+            PILOT_LOAD_STUDENTS="$students" PILOT_LOAD_ENROLLED=10000 PILOT_LOAD_SCENARIO=concurrent \
+              ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/testing/pilot-load.ts
+          done
