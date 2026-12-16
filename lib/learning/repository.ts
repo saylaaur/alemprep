@@ -560,14 +560,23 @@ export async function loadStartReplay(
   const receiptResponse = await client.readStartReceipt(actorId, operationId);
   if (receiptResponse.error) return { error: 'temporarily-unavailable' };
   if (receiptResponse.data === null) return null;
-  if (!isRecord(receiptResponse.data)
-    || receiptResponse.data.kind !== 'learning.start'
-    || typeof receiptResponse.data.payload_hash !== 'string') {
+  return restoreStartReplay(client, actorId, payloadHash, receiptResponse.data);
+}
+
+type ReplayFailure = { error: 'operation-conflict' | 'temporarily-unavailable' };
+
+async function restoreStartReplay(
+  client: LearningStateClient,
+  actorId: string,
+  payloadHash: string,
+  receipt: unknown,
+): Promise<StartedLearning | ReplayFailure> {
+  if (!isRecord(receipt) || receipt.kind !== 'learning.start' || typeof receipt.payload_hash !== 'string') {
     return { error: 'temporarily-unavailable' };
   }
-  if (receiptResponse.data.payload_hash !== payloadHash) return { error: 'operation-conflict' };
-  if (!isStartedReferences(receiptResponse.data.result)) return { error: 'temporarily-unavailable' };
-  const references = receiptResponse.data.result.sessions;
+  if (receipt.payload_hash !== payloadHash) return { error: 'operation-conflict' };
+  if (!isStartedReferences(receipt.result)) return { error: 'temporarily-unavailable' };
+  const references = receipt.result.sessions;
   const responses = await Promise.all(references.map((reference) => client.readSession(actorId, reference.id)));
   const sessions: StartedSession[] = [];
   for (const [index, response] of responses.entries()) {
@@ -584,6 +593,30 @@ export async function loadStartReplay(
     sessions.push(session);
   }
   return { sessions };
+}
+
+const preparedPracticeSchema = z.object({
+  receipt: z.json(),
+  recentFamilies: z.array(z.string()).nullable(),
+});
+
+export async function preparePracticeStart(
+  rpc: LearningRpcClient,
+  replay: LearningStateClient,
+  input: { actorId: string; operationId: string; payloadHash: string; topicSlug: string },
+): Promise<StartedLearning | { recentFamilies: string[] | null } | ReplayFailure | null> {
+  const { data, error } = await rpc.rpc('prepare_practice_start_v1', {
+    actor_id: input.actorId,
+    operation_id: input.operationId,
+    topic_slug: input.topicSlug,
+  });
+  if (error?.code === 'PGRST202') return null;
+  if (error) return { error: 'temporarily-unavailable' };
+  const prepared = preparedPracticeSchema.safeParse(data);
+  if (!prepared.success) return { error: 'temporarily-unavailable' };
+  const { receipt, recentFamilies } = prepared.data;
+  if (receipt === null) return { recentFamilies };
+  return restoreStartReplay(replay, input.actorId, input.payloadHash, receipt);
 }
 
 const learningStateSelect = `
@@ -671,6 +704,10 @@ export function createSupabaseLearningStateClient(
 ): LearningStateClient {
   return {
     async readSession(actorId, sessionId) {
+      if (purpose === 'reload') {
+        const state = await client.rpc('load_learning_state_v1', { actor_id: actorId, session_id: sessionId });
+        if (state.error?.code !== 'PGRST202') return { data: state.data, error: state.error };
+      }
       const readOwned = () => client
         .from('sessions')
         .select(learningStateSelect)

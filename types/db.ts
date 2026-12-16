@@ -436,6 +436,11 @@ export type Database = {
         Args: { actor_id: string; operation_id: string; payload_hash: string; plan: unknown };
         Returns: unknown;
       };
+      prepare_practice_start_v1: {
+        Args: { actor_id: string; operation_id: string; topic_slug: string };
+        Returns: unknown;
+      };
+      load_learning_state_v1: { Args: { actor_id: string; session_id: string }; Returns: unknown };
       learning_active_session_access_v1: { Args: { actor_id: string; session_id: string }; Returns: boolean };
       pilot_session_has_accepted_completion_v1: { Args: { target_session: string }; Returns: boolean };
       /** 0036: Auth-scoped self-study report; does not grant table access. */

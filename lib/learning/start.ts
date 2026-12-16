@@ -21,6 +21,7 @@ import {
   loadApprovedLearningVersions,
   loadRecentPracticeFamilies,
   loadStartReplay,
+  preparePracticeStart,
   startLearningRpc,
   type LearningContentClient,
   type LearningRpcClient,
@@ -78,6 +79,7 @@ export type LearningStartDependencies = {
   now: () => Date;
   practiceCatalog?: PracticeCatalogReader;
   confirmPracticeFreshness?: boolean;
+  preparePractice?: (input: Parameters<typeof preparePracticeStart>[2]) => ReturnType<typeof preparePracticeStart>;
   /** Families this pupil was already issued in a topic, most recent first. */
   recentPracticeFamilies?: (input: { actorId: string; topicId: string }) => Promise<string[]>;
   /** Injectable only to keep the bounded concurrent-replay test deterministic. */
@@ -171,11 +173,15 @@ export function createLearningStartService(dependencies: LearningStartDependenci
   const service = createLearningService({
     actorId: dependencies.actorId,
     start: async ({ actorId, operationId, payloadHash, request }) => {
-      const replay = await dependencies.findReplay({ actorId, operationId, payloadHash });
-      if (isFailure(replay)) return replay;
-      if (replay) return replay;
+      const lookup = { actorId, operationId, payloadHash };
+      const prepared = request.mode === 'practice' && request.topicSlug
+        ? await dependencies.preparePractice?.({ ...lookup, topicSlug: request.topicSlug })
+        : null;
+      const start = prepared ?? await dependencies.findReplay(lookup);
+      if (start && !('recentFamilies' in start)) return start;
 
       const recentFamilies = async (topicId: string) => {
+        if (start?.recentFamilies) return start.recentFamilies;
         if (!dependencies.recentPracticeFamilies) return [];
         try {
           return await dependencies.recentPracticeFamilies({ actorId, topicId });
@@ -255,6 +261,7 @@ export function createProductionLearningStartService() {
     confirmPracticeFreshness: true,
     rpc: admin,
     now: () => new Date(),
+    preparePractice: (input) => preparePracticeStart(admin, replay, input),
     recentPracticeFamilies: ({ actorId, topicId }) => loadRecentPracticeFamilies(history, actorId, topicId),
     findReplay: ({ actorId, operationId, payloadHash }) => loadStartReplay(replay, actorId, operationId, payloadHash),
   });

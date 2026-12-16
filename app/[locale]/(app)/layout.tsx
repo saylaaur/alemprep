@@ -26,12 +26,14 @@ export default async function AppLayout({
     );
   }
 
-  const { user, error } = await getRequestAuth();
+  const [{ user, error }, { profile, isTeacher }] = await Promise.all([
+    getRequestAuth(),
+    getAppShellContext(),
+  ]);
   if (!user) {
     if (isTemporaryAuthError(error)) throw new Error('Authentication is temporarily unavailable');
     redirect(`/${locale}/login`);
   }
-  const { profile, isTeacher } = await getAppShellContext();
 
   // Жёсткий гейт на онбординг — только при СУЩЕСТВУЮЩЕМ профиле: если профиль
   // ещё не создан триггером (null), редирект сюда же зациклился бы.
