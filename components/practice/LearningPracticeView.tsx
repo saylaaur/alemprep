@@ -46,11 +46,13 @@ export function LearningPracticeView({ owner, locale, topicSlug, topicName }: {
     const auth = createClient();
     let mounted = true;
     let epoch = ++generation.current;
+    let confirmedSessionId: string | null = null;
     busy.current = false;
     const live = () => mounted && epoch === generation.current;
     const scope = { owner, locale, topicSlug };
     const clear = () => {
       pending.current = null;
+      confirmedSessionId = null;
       try { sessionStorage.removeItem(PENDING_KEY); } catch { /* already unavailable */ }
     };
     const invalidate = () => {
@@ -84,15 +86,27 @@ export function LearningPracticeView({ owner, locale, topicSlug, topicName }: {
       setSession(issued);
       setAnswer(pending.current!.submit?.answers[0].answer ?? pending.current!.answer);
     };
-    const loadReview = async () => {
+    const loadReview = async (sessionId: string) => {
+      const current = pending.current;
+      if (current?.sessionId !== sessionId) throw new Error('invalid-input');
+      confirmedSessionId = sessionId;
       reviewReadInProgress.current = true;
       setPhase('review-loading');
-      const current = pending.current!;
-      const value = unwrap(await readLearningReview(current.sessionId));
+      const value = unwrap(await readLearningReview(sessionId));
       if (!live()) return;
-      if (value.receipt.sessionId !== current.sessionId || value.items.length !== 1 || value.items[0].itemId !== current.itemId) throw new Error('invalid-input');
+      if (value.receipt.sessionId !== sessionId || value.items.length !== 1 || value.items[0].itemId !== current.itemId) throw new Error('invalid-input');
       reviewReadInProgress.current = false;
       setReview(value); setPhase('review'); setFault(null);
+    };
+    const deliverAnswer = async (current: PendingLearning) => {
+      if (!current.submit) throw new Error('invalid-input');
+      const { sessionId } = current.submit;
+      setPhase('submitting');
+      const result = await submitTopicLearning(current.submit);
+      if (!live()) return;
+      if (!result.ok && result.error === 'already-submitted') { await loadReview(sessionId); return; }
+      if (unwrap(result).sessionId !== sessionId) throw new Error('invalid-input');
+      await loadReview(sessionId);
     };
     const restore = async () => {
       if (!pending.current) persist(createPending(scope, crypto.randomUUID()));
@@ -110,19 +124,13 @@ export function LearningPracticeView({ owner, locale, topicSlug, topicName }: {
         if (!live()) return;
         if (started.sessions.length !== 1 || state.receipt.sessionId !== pending.current!.sessionId) throw new Error('invalid-input');
         displaySession(started.sessions[0]);
-        await loadReview();
+        await loadReview(state.receipt.sessionId);
         return;
       }
       if (state.status !== 'active') throw new Error('expired');
       displaySession(state.session);
       if (pending.current!.submit) {
-        setPhase('submitting');
-        const submitted = await submitTopicLearning(pending.current!.submit);
-        if (!live()) return;
-        if (!submitted.ok && submitted.error === 'already-submitted') { await loadReview(); return; }
-        const receipt = unwrap(submitted);
-        if (receipt.sessionId !== pending.current!.sessionId) throw new Error('invalid-input');
-        await loadReview();
+        await deliverAnswer(pending.current!);
       } else { setPhase('active'); setFault(null); }
     };
     run.current = async (intent) => {
@@ -132,7 +140,23 @@ export function LearningPracticeView({ owner, locale, topicSlug, topicName }: {
       if (intent === 'next') setPhase('loading');
       try {
         reviewReadInProgress.current = false;
-        // A server prop scopes local storage; Auth is rechecked on every delivery.
+        if (intent === 'submit' || intent === 'skip') {
+          const current = pending.current;
+          if (!current?.sessionId) throw new Error('invalid-input');
+          const frozen = freezeSubmit(current, crypto.randomUUID(), Date.now(), intent === 'skip');
+          persist(frozen);
+          setFault(null);
+          // The submit action checks the current user, ownership and expiry at commit.
+          await deliverAnswer(frozen);
+          return;
+        }
+        if (intent === 'resume' && confirmedSessionId && pending.current?.sessionId === confirmedSessionId) {
+          setFault(null);
+          await loadReview(confirmedSessionId);
+          return;
+        }
+
+        // Check the current account before restoring an owner-scoped local draft.
         const { data, error } = await auth.auth.getUser();
         if (!live()) return;
         if (error) throw new Error('temporarily-unavailable');
@@ -146,7 +170,6 @@ export function LearningPracticeView({ owner, locale, topicSlug, topicName }: {
           if (saved) pending.current = saved;
           else { clear(); persist(createPending(scope, crypto.randomUUID())); }
         }
-        if (intent === 'submit' || intent === 'skip') persist(freezeSubmit(pending.current!, crypto.randomUUID(), Date.now(), intent === 'skip'));
         setPhase(pending.current?.submit ? 'submitting' : 'loading'); setFault(null);
         await restore();
       } catch (error) {
