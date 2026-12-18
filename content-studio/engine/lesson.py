@@ -129,6 +129,75 @@ def card(mob, pad=0.45, color=CARD, stroke=None):
     return VGroup(bg, mob)
 
 
+# --- автопроверка кадров (LESSON_CHECK=путь.jsonl): наложения подписей, наезд на субтитры, выход за кадр ---
+CHECK = os.environ.get("LESSON_CHECK")
+_TEXTY = (MathTex, SingleStringMathTex, Tex, Text, MarkupText, DecimalNumber)
+
+
+def _texts(mobs):
+    out = []
+
+    def walk(m):
+        if isinstance(m, _TEXTY):
+            if m.width > 0.02 and m.get_fill_opacity() > 0.3:
+                out.append(m)
+            return
+        for s in m.submobjects:
+            walk(s)
+    for m in mobs:
+        walk(m)
+    return out
+
+
+def _box(m):
+    return m.get_left()[0], m.get_bottom()[1], m.get_right()[0], m.get_top()[1]
+
+
+def _name(m):
+    s = getattr(m, "tex_string", None) or getattr(m, "text", None) or type(m).__name__
+    return str(s)[:40]
+
+
+def _overlap(a, b):
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])) or 1e-9
+    return w * h / small
+
+
+def frame_check(scene, si, bi):
+    content = [m for m in scene.mobjects if m is not scene.cap]
+    texts = _texts(content)
+    issues = []
+    fw, fh = config.frame_width / 2, config.frame_height / 2
+    for m in content:
+        if not isinstance(m, VMobject) or not m.has_points() and not m.submobjects:
+            continue
+        l, b, r, t = _box(m)
+        if l < -fw - 0.05 or r > fw + 0.05 or b < -fh - 0.05 or t > fh + 0.05:
+            if m.get_fill_opacity() > 0.05 or m.get_stroke_opacity() > 0.05:
+                issues.append({"kind": "out_of_frame", "what": _name(m), "box": [round(x, 2) for x in (l, b, r, t)]})
+    boxes = [(m, _box(m)) for m in texts]
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            ma, a = boxes[i]
+            mb, b = boxes[j]
+            # части одной формулы/группы (подписи осей одной оси и т.п.) сравниваем тоже: настоящие наложения видны так
+            ov = _overlap(a, b)
+            if ov > 0.12:
+                issues.append({"kind": "overlap", "a": _name(ma), "b": _name(mb), "share": round(ov, 2)})
+    if scene.cap is not None:
+        cap_top = scene.cap.get_top()[1]
+        for m, bx in boxes:
+            if bx[1] < cap_top - 0.05 and bx[3] > scene.cap.get_bottom()[1] and _overlap(bx, _box(scene.cap)) > 0.05:
+                issues.append({"kind": "under_subtitle", "what": _name(m)})
+    if issues:
+        with open(CHECK, "a") as f:
+            f.write(json.dumps({"scene": si, "beat": bi, "issues": issues}, ensure_ascii=False) + "\n")
+
+
 class Lesson(Scene):
     cap = None
     head = None
@@ -171,6 +240,9 @@ class Lesson(Scene):
             spent = 0.0
         if after:
             after()
+        if CHECK:
+            frame_check(self, getattr(self, "_si", -1), getattr(self, "_bi", 0))
+            self._bi = getattr(self, "_bi", 0) + 1
         rest = dur - spent
         if rest > 0.05:
             self.wait(rest)
@@ -192,7 +264,8 @@ class Lesson(Scene):
 
     def construct(self):
         self.sb = self.load()
-        for sc in self.sb["scenes"]:
+        for si, sc in enumerate(self.sb["scenes"]):
+            self._si, self._bi = si, 0
             fn = getattr(self, "s_" + sc["type"].replace("-", "_"))
             fn(sc, sc.get("beats", []))
             self.clear()
