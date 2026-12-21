@@ -4,7 +4,7 @@ import ru from '@/messages/ru.json';
 import kk from '@/messages/kk.json';
 import { isTemporaryAuthError } from './auth-errors';
 
-const PROTECTED_PREFIXES = ['/dashboard', '/materials', '/videos', '/library', '/problems', '/review', '/subjects', '/full-practice', '/progress', '/settings', '/practice', '/admin', '/onboarding', '/diagnostic', '/weekly', '/teacher', '/join-class', '/join', '/visualization'];
+const PROTECTED_PREFIXES = ['/dashboard', '/materials', '/videos', '/library', '/problems', '/review', '/subjects', '/full-practice', '/progress', '/settings', '/practice', '/admin', '/onboarding', '/diagnostic', '/weekly', '/teacher', '/join-class', '/join', '/visualization', '/tutoring'];
 const AUTH_FETCH_TIMEOUT_MS = 4_000;
 
 export function isProtectedPath(pathname: string): boolean {

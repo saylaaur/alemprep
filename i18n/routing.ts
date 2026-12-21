@@ -29,6 +29,7 @@ export const routing = defineRouting({
     '/progress': '/progress',
     '/settings': '/settings',
     '/teacher': '/teacher',
+    '/tutoring': '/tutoring',
     '/teacher/groups/[groupId]': '/teacher/groups/[groupId]',
     '/join-class': '/join-class',
     '/join': '/join',

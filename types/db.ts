@@ -425,6 +425,19 @@ export type Database = {
     Tables: Record<string, never>;
     Views: Record<string, never>;
     Functions: {
+      tutor_dashboard_v1: { Args: Record<string, never>; Returns: unknown };
+      tutor_create_group_v1: { Args: { group_name: string; group_locale: Locale; group_seats: number }; Returns: string };
+      tutor_record_payment_v1: {
+        Args: { target_group: string; student_email: string; reference: string; days: number };
+        Returns: string;
+      };
+      tutor_revoke_payment_v1: { Args: { reference: string }; Returns: undefined };
+      tutor_schedule_lesson_v1: {
+        Args: { target_group: string; lesson_title: string; lesson_start: string; duration_minutes: number; lesson_meet_url: string };
+        Returns: string;
+      };
+      tutor_cancel_lesson_v1: { Args: { target_lesson: string }; Returns: undefined };
+      tutor_meet_link_v1: { Args: { target_lesson: string }; Returns: string | null };
       app_shell_context_v1: { Args: Record<string, never>; Returns: { profile: Profile | null; isTeacher: boolean } | null };
       dashboard_weekly_activity_v1: { Args: { activity_day: string }; Returns: { activity_date: string; attempt_count: number }[] };
       question_has_trusted_version_v1: { Args: { source_question_id: string }; Returns: boolean };

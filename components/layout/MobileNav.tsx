@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ChevronLeft, GraduationCap, Users } from 'lucide-react';
+import { CalendarDays, ChevronLeft, GraduationCap, Users } from 'lucide-react';
 import { Link, usePathname } from '@/i18n/routing';
 import { cn } from '@/lib/utils';
 import type { Profile } from '@/types/db';
@@ -15,13 +15,16 @@ export function MobileNav({
   profile,
   email,
   isTeacher = false,
+  tutorPilot = false,
 }: {
   profile: Profile | null;
   email: string | null;
   isTeacher?: boolean;
+  tutorPilot?: boolean;
 }) {
   const t = useTranslations('nav');
   const tBrand = useTranslations('brand');
+  const tTutor = useTranslations('tutoring');
   const pathname = usePathname();
   const [accountOpen, setAccountOpen] = useState(false);
   const inTeacherCabinet = isNavItemActive(pathname, '/teacher');
@@ -48,6 +51,11 @@ export function MobileNav({
           <GraduationCap className="size-3.5" aria-hidden />
         </span>
         <span className="text-[15px] font-semibold tracking-tight">{tBrand('name')}</span>
+        {tutorPilot && <Link href="/tutoring" aria-label={tTutor('title')}
+          aria-current={isNavItemActive(pathname, '/tutoring') ? 'page' : undefined}
+          className={cn(ICON_LINK, isNavItemActive(pathname, '/tutoring') && 'bg-primary/15 text-primary')}>
+          <CalendarDays className="size-5" aria-hidden />
+        </Link>}
       </div>
       <div className="col-start-3 row-start-1">
         <AccountMenu profile={profile} email={email} open={accountOpen} setOpen={setAccountOpen} />

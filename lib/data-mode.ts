@@ -35,6 +35,7 @@ const LOCAL_UNSUPPORTED_PREFIXES = [
   '/practice/topic',
   '/onboarding',
   '/teacher',
+  '/tutoring',
   '/join',
   '/admin',
 ] as const;

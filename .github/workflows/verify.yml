@@ -44,6 +44,7 @@ jobs:
       - name: Trusted practice and teacher browser scenarios
         run: npm run test:e2e
         env:
+          TUTOR_PILOT_ENABLED: 'true'
           LEARNING_V1_ENABLED: 'true'
           DESMOS_ENABLED: 'true'
           NEXT_PUBLIC_CONTENT_V1_ENABLED: 'true'

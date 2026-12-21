@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { GraduationCap, Pin, PinOff } from 'lucide-react';
+import { CalendarDays, GraduationCap, Pin, PinOff } from 'lucide-react';
 import { Link, usePathname } from '@/i18n/routing';
 import { cn } from '@/lib/utils';
 import type { Profile } from '@/types/db';
@@ -17,13 +17,16 @@ export function Sidebar({
   email,
   isTeacher = false,
   topicsOnly = false,
+  tutorPilot = false,
 }: {
   profile: Profile | null;
   email: string | null;
   isTeacher?: boolean;
   topicsOnly?: boolean;
+  tutorPilot?: boolean;
 }) {
   const t = useTranslations('nav');
+  const tTutoring = useTranslations('tutoring');
   const tBrand = useTranslations('brand');
   const pathname = usePathname();
   const [pinned, setPinned] = useState(false);
@@ -53,7 +56,10 @@ export function Sidebar({
 
   const open = pinned || hovered || keyboardWithin || accountOpen;
   const labelClass = cn('truncate pl-2 pr-3 transition-opacity duration-150 ease-apple motion-reduce:transition-none', open ? 'delay-75 motion-reduce:delay-0' : 'opacity-0');
-  const items = [...visibleNavItems(topicsOnly), ...visibleExtraNavItems(isTeacher)];
+  const items = [
+    ...[...visibleNavItems(topicsOnly), ...visibleExtraNavItems(isTeacher)].map((item) => ({ ...item, label: t(item.labelKey) })),
+    ...(tutorPilot ? [{ href: '/tutoring' as const, icon: CalendarDays, label: tTutoring('title') }] : []),
+  ];
   const PinIcon = pinned ? PinOff : Pin;
 
   return (
@@ -97,7 +103,7 @@ export function Sidebar({
             {items.map((item) => {
               const active = isNavItemActive(pathname, item.href);
               const Icon = item.icon;
-              const label = t(item.labelKey);
+              const label = item.label;
               return (
                 <Link
                   key={item.href}

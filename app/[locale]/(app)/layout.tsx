@@ -7,6 +7,7 @@ import { isPilotTopicsOnly } from '@/lib/learning/feature-flag';
 import { isLocalMode } from '@/lib/data-mode';
 import { localProfile } from '@/lib/local/profile';
 import { readLocalState } from '@/lib/local/store';
+import { isTutorPilotEnabled } from '@/lib/tutoring/access';
 
 export default async function AppLayout({
   children,
@@ -42,7 +43,7 @@ export default async function AppLayout({
   }
 
   return (
-    <AppShell profile={profile} email={user.email ?? null} isTeacher={isTeacher} topicsOnly={isPilotTopicsOnly()}>
+    <AppShell profile={profile} email={user.email ?? null} isTeacher={isTeacher} topicsOnly={isPilotTopicsOnly()} tutorPilot={isTutorPilotEnabled()}>
       {children}
     </AppShell>
   );
