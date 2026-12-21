@@ -427,6 +427,7 @@ export type Database = {
     Functions: {
       tutor_dashboard_v1: { Args: Record<string, never>; Returns: unknown };
       tutor_homework_group_v1: { Args: { target_group: string }; Returns: unknown };
+      tutor_homework_progress_v1: { Args: { target_group: string; period_days: number }; Returns: unknown };
       tutor_publish_homework_v1: {
         Args: { work_id: string; target_group: string; topic: string; work_title: string; question_limit: number; work_due_at: string };
         Returns: string;

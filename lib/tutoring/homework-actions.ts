@@ -34,6 +34,7 @@ export async function publishTutorHomework(_previous: TutorFormResult | null, fo
     }
   }
   revalidatePath('/[locale]/tutoring/groups/[groupId]/homework', 'page');
+  revalidatePath('/[locale]/tutoring/groups/[groupId]/progress', 'page');
   return 'saved';
 }
 
@@ -75,6 +76,7 @@ export async function submitTutorHomework(workId: string, raw: unknown): Promise
     const parsed = homeworkReceipt.safeParse(data);
     if (error || !parsed.success) return { error: 'unavailable' };
     revalidatePath('/[locale]/tutoring/groups/[groupId]/homework', 'page');
+    revalidatePath('/[locale]/tutoring/groups/[groupId]/progress', 'page');
     revalidatePath('/[locale]/tutoring/homework/[workId]', 'page');
     return { receipt: parsed.data };
   } catch {

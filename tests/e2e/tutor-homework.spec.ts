@@ -4,7 +4,7 @@ import { seedTutorHomeworkTopic } from '../fixtures/tutor-homework';
 import { createTutorTestHarness } from './tutor-test-harness';
 
 for (const locale of ['ru', 'kk'] as const) {
-  test(`tutor publishes ${locale} homework and sees both submitted score and pending pupil`, async ({ browser }) => {
+  test(`tutor publishes ${locale} homework and sees group and learner progress`, async ({ browser }) => {
     test.skip(process.env.TUTOR_PILOT_ENABLED !== 'true', 'Tutor pilot disabled');
     const { db, login, hosted } = await createTutorTestHarness();
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -42,6 +42,16 @@ for (const locale of ['ru', 'kk'] as const) {
       await expect(work).toContainText('Сдали 0 из 2');
       const path = (await work.getAttribute('href'))!.replace(/^\/ru/, `/${locale}`);
 
+      // Simulate a second assignment issued ten days ago and still unsent.
+      const olderTitle = `Older work ${randomUUID().slice(0, 8)}`;
+      const older = await db.rpc(tutor, 'tutor_publish_homework_v1', {
+        work_id: randomUUID(), target_group: group.data, topic, work_title: olderTitle,
+        question_limit: 1, work_due_at: new Date(Date.now() + 3600_000).toISOString(),
+      });
+      expect(older.status).toBe(200);
+      await db.execute(`UPDATE public.tutor_homework
+        SET created_at = now() - interval '10 days', due_at = now() - interval '8 days' WHERE id = $1`, [older.data]);
+
       await login(page, learner);
       await page.goto(path);
       await expect(page.getByText(locale === 'ru' ? 'Вычисли два плюс два' : 'Екіге екіні қос')).toBeVisible();
@@ -53,6 +63,14 @@ for (const locale of ['ru', 'kk'] as const) {
       await page.reload();
       await expect(page.getByText(score)).toBeVisible();
 
+      await page.goto(`/${locale}/tutoring`);
+      await page.getByRole('link', { name: locale === 'ru' ? 'Мой прогресс' : 'Менің үлгерімім' }).click();
+      await expect(page.getByRole('link', { name: new RegExp(olderTitle) })).toContainText(
+        locale === 'ru' ? 'Просрочено' : 'Мерзімі өтті',
+      );
+      expect(await page.content()).not.toContain('Synthetic B');
+      await expect(page.getByRole('link', { name: new RegExp(title) })).toContainText(locale === 'ru' ? '1 / 1' : '0 / 1');
+
       await login(page, tutor);
       await page.goto(path.replace(/^\/kk/, '/ru'));
       await expect(page.getByRole('heading', { name: 'Сдали 1 из 2' })).toBeVisible();
@@ -60,6 +78,14 @@ for (const locale of ['ru', 'kk'] as const) {
         locale === 'ru' ? '1 из 1 баллов' : '0 из 1 баллов',
       );
       await expect(page.getByRole('row', { name: /Synthetic B/ })).toContainText('Не сдано');
+      await page.goto('/ru/tutoring');
+      await page.getByRole('link', { name: 'Прогресс группы' }).click();
+      await expect(page.getByRole('row', { name: /Synthetic A/ })).toContainText('Сдано 1 из 2');
+      await expect(page.getByRole('row', { name: /Synthetic A/ })).toContainText('Просрочено 1');
+      await expect(page.getByRole('row', { name: /Synthetic B/ })).toContainText('Сдано 0 из 2');
+      await page.getByRole('link', { name: '7 дн.', exact: true }).click();
+      await expect(page.getByRole('row', { name: /Synthetic A/ })).toContainText('Сдано 1 из 1');
+      await expect(page.getByRole('row', { name: /Synthetic B/ })).toContainText('Сдано 0 из 1');
     } finally {
       await context.close();
       await db.close();

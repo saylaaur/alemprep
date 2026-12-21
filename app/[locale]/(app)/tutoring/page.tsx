@@ -53,11 +53,18 @@ export default async function TutoringPage({ params }: { params: Promise<{ local
             </div>
             {group.accessUntil && <span className="text-sm text-muted-foreground">{t('accessUntil', { date: formatDate(group.accessUntil) })}</span>}
           </div>
-          <Button asChild variant="outline" className="mb-5">
-            <Link href={{ pathname: '/tutoring/groups/[groupId]/homework', params: { groupId: group.id } }}>
-              {t('homework.title')}
-            </Link>
-          </Button>
+          <div className="mb-5 flex flex-wrap gap-2">
+            <Button asChild variant="outline">
+              <Link href={{ pathname: '/tutoring/groups/[groupId]/homework', params: { groupId: group.id } }}>
+                {t('homework.title')}
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href={{ pathname: '/tutoring/groups/[groupId]/progress', params: { groupId: group.id } }}>
+                {t(group.managed ? 'progress.groupTitle' : 'progress.personalTitle')}
+              </Link>
+            </Button>
+          </div>
           <h3 className="mb-2 flex items-center gap-2 font-medium"><CalendarDays className="size-4" aria-hidden />{t('schedule')}</h3>
           {group.lessons.length === 0 && <p className="text-sm text-muted-foreground">{t('noLessons')}</p>}
           <ul className="divide-y divide-border">

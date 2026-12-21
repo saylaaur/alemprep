@@ -38,8 +38,25 @@ test('homework snapshots its locale and roster, protects private items, and keep
     expect((await db.rpc('service', 'tutor_homework_detail_v1', { ...args, actor: tutor.id })).data).toMatchObject({
       items: [], report: [{ id: learner.id, points: 1, maxPoints: 1 }],
     });
+    const progressArgs = { target_group: group.data, period_days: 30 };
+    expect((await db.rpc(operator, 'tutor_homework_progress_v1', progressArgs)).data).toBeNull();
+    expect((await db.rpc(learner, 'tutor_homework_progress_v1', progressArgs)).data).toMatchObject({
+      managed: false, totals: { assigned: 1, submitted: 1, pending: 0, overdue: 0, points: 1, possible: 1 },
+      students: [], history: [{ id: work.work_id, status: 'submitted' }],
+    });
+    expect((await db.rpc(late, 'tutor_homework_progress_v1', progressArgs)).data).toMatchObject({
+      managed: false, totals: { assigned: 0, submitted: 0, points: 0, possible: 0 }, students: [], history: [],
+    });
     await db.execute("UPDATE public.tutor_access_grants SET revoked_at = now() WHERE payment_reference = $1", [grant.reference]);
     expect((await db.rpc('service', 'tutor_homework_detail_v1', args)).data).toBeNull();
+    expect((await db.rpc(learner, 'tutor_homework_progress_v1', progressArgs)).data).toBeNull();
+    expect((await db.rpc(tutor, 'tutor_homework_progress_v1', progressArgs)).data).toMatchObject({
+      managed: true, history: [],
+      students: expect.arrayContaining([
+        expect.objectContaining({ id: learner.id, active: false, assigned: 1, submitted: 1 }),
+        expect.objectContaining({ id: late.id, active: true, assigned: 0, submitted: 0 }),
+      ]),
+    });
   } finally {
     await db.close();
   }
