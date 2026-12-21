@@ -72,6 +72,29 @@ describe('pending practice catalog reads', () => {
 });
 
 describe('learning start service', () => {
+  it('overlaps catalog preparation without letting a catalog failure replace a saved replay', async () => {
+    const catalogStarted = Promise.withResolvers<void>();
+    const prepared = Promise.withResolvers<{ sessions: [] }>();
+    const rpcCalls: unknown[] = [];
+    const service = createLearningStartService({
+      actorId: async () => actorId,
+      content: contentClient([]),
+      rpc: rpcClient(rpcCalls),
+      now: () => new Date('2026-09-22T10:00:00.000Z'),
+      preparePractice: () => prepared.promise,
+      practiceCatalog: () => {
+        catalogStarted.resolve();
+        return Promise.reject(new Error('Synthetic catalog timeout'));
+      },
+      findReplay: async () => null,
+    });
+    const started = service.startLearning({ operationId, locale: 'kk', mode: 'practice', topicSlug: 'radicals-and-expressions' });
+    await catalogStarted.promise;
+    prepared.resolve({ sessions: [] });
+    await expect(started).resolves.toEqual({ ok: true, value: { sessions: [] } });
+    expect(rpcCalls).toEqual([]);
+  });
+
   it('checks a matching replay before consulting the mutable approved catalog', async () => {
     const contentCalls: unknown[] = [];
     const rpcCalls: unknown[] = [];

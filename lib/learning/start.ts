@@ -174,9 +174,19 @@ export function createLearningStartService(dependencies: LearningStartDependenci
     actorId: dependencies.actorId,
     start: async ({ actorId, operationId, payloadHash, request }) => {
       const lookup = { actorId, operationId, payloadHash };
-      const prepared = request.mode === 'practice' && request.topicSlug
-        ? await dependencies.preparePractice?.({ ...lookup, topicSlug: request.topicSlug })
+      const practiceTopic = request.mode === 'practice' ? request.topicSlug : undefined;
+      const preparation = practiceTopic && dependencies.preparePractice
+        ? dependencies.preparePractice({ ...lookup, topicSlug: practiceTopic })
         : null;
+      // Catalog data is shared and contains no learner state. Overlap this
+      // read with the private receipt/history query, but honor replay first.
+      const catalogReader = dependencies.practiceCatalog ?? readPracticeCatalog;
+      const catalog = preparation && practiceTopic
+        ? catalogReader(dependencies.content, request.locale, practiceTopic).catch(
+          () => ({ error: 'temporarily-unavailable' as const }),
+        )
+        : null;
+      const prepared = await preparation;
       const start = prepared ?? await dependencies.findReplay(lookup);
       if (start && !('recentFamilies' in start)) return start;
 
@@ -191,7 +201,7 @@ export function createLearningStartService(dependencies: LearningStartDependenci
       };
       const selected = await selectSessions(
         dependencies.content, request, `${actorId}:${operationId}`, dependencies.now(), recentFamilies,
-        dependencies.practiceCatalog ?? readPracticeCatalog,
+        catalog ? () => catalog : catalogReader,
       );
       if (isFailure(selected)) return selected;
       const issued = await startLearningRpc(dependencies.rpc, {
