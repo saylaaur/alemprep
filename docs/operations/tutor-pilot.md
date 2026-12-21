@@ -2,7 +2,7 @@
 
 ## Stage and provision
 
-Apply migrations through 0055 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
+Apply migrations through 0056 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
 
 Tutors and operators first sign in through Google. A database administrator provisions their existing Auth user IDs in a trusted SQL session. School teacher status grants no tutor privileges.
 
@@ -30,4 +30,8 @@ Open a group's Homework page, choose an approved topic, set one to ten questions
 
 The group progress page counts assigned, submitted, pending and overdue homework for the selected issuance period. Scores sum earned and possible points only on submitted work. Tutors see active learners and recipients with work in the period, including former group members. Learners with access see their own totals and their latest 30 assignments in the period.
 
-Run `TUTOR_PILOT_ENABLED=true npm run test:e2e -- tests/e2e/tutor-homework.spec.ts tests/e2e/tutor-pilot.spec.ts` on localhost. The School pilot staging workflow can run the same tutor scenarios on a build started by the runner and connected to the dedicated Frankfurt Supabase project. Select the `tutor_smoke` option when dispatching the workflow from the staging branch. It uses synthetic accounts and retains one bilingual synthetic topic for later checks.
+## Lesson board
+
+Open the board from an upcoming lesson. Use the pen or eraser, then open the presentation tab. In Google Meet, share that tab and keep drawing in the editor in the same browser profile. The presentation tab displays the board and updates while you draw. Tutors can reopen saved boards from the group archive after the lesson. The editor autosaves between strokes and provides a manual save button. A stale tab asks the tutor to reopen the saved state before continuing.
+
+Run `TUTOR_PILOT_ENABLED=true npm run test:e2e -- tests/e2e/tutor-board.spec.ts tests/e2e/tutor-homework.spec.ts tests/e2e/tutor-pilot.spec.ts` on localhost. The School pilot staging workflow can run the same tutor scenarios on a build started by the runner and connected to the dedicated Frankfurt Supabase project. Select the `tutor_smoke` option when dispatching the workflow from the staging branch. It uses synthetic accounts and retains one bilingual synthetic topic for later checks.

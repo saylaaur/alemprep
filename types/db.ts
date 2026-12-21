@@ -426,6 +426,12 @@ export type Database = {
     Views: Record<string, never>;
     Functions: {
       tutor_dashboard_v1: { Args: Record<string, never>; Returns: unknown };
+      tutor_lesson_board_v1: { Args: { target_lesson: string }; Returns: unknown };
+      tutor_board_archive_v1: { Args: { target_group: string }; Returns: unknown };
+      tutor_save_lesson_board_v1: {
+        Args: { actor: string; target_lesson: string; expected_revision: number; next_drawing: unknown };
+        Returns: unknown;
+      };
       tutor_homework_group_v1: { Args: { target_group: string }; Returns: unknown };
       tutor_homework_progress_v1: { Args: { target_group: string; period_days: number }; Returns: unknown };
       tutor_publish_homework_v1: {

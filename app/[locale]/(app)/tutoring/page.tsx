@@ -64,6 +64,11 @@ export default async function TutoringPage({ params }: { params: Promise<{ local
                 {t(group.managed ? 'progress.groupTitle' : 'progress.personalTitle')}
               </Link>
             </Button>
+            {group.managed && <Button asChild variant="outline">
+              <Link href={{ pathname: '/tutoring/groups/[groupId]/boards', params: { groupId: group.id } }} prefetch={false}>
+                {t('board.archive')}
+              </Link>
+            </Button>}
           </div>
           <h3 className="mb-2 flex items-center gap-2 font-medium"><CalendarDays className="size-4" aria-hidden />{t('schedule')}</h3>
           {group.lessons.length === 0 && <p className="text-sm text-muted-foreground">{t('noLessons')}</p>}
@@ -81,6 +86,11 @@ export default async function TutoringPage({ params }: { params: Promise<{ local
                     </a>
                   </Button>
                   : <p className="text-sm text-muted-foreground">{t('joinWindow')}</p>}
+                {group.managed && <Button asChild variant="outline" size="sm">
+                  <Link href={{ pathname: '/tutoring/lessons/[lessonId]/board', params: { lessonId: lesson.id } }} prefetch={false}>
+                    {t('board.open')}
+                  </Link>
+                </Button>}
                 {group.managed && <details className="rounded-xl px-2 py-1 text-sm">
                   <summary className="cursor-pointer">{t('cancelLesson')}</summary>
                   <div className="pt-2">
