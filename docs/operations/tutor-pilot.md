@@ -2,7 +2,7 @@
 
 ## Stage and provision
 
-Apply migrations through 0056 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
+Apply migrations through 0057 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
 
 Tutors and operators first sign in through Google. A database administrator provisions their existing Auth user IDs in a trusted SQL session. School teacher status grants no tutor privileges.
 
@@ -34,4 +34,10 @@ The group progress page counts assigned, submitted, pending and overdue homework
 
 Open the board from an upcoming lesson. Use the pen or eraser, then open the presentation tab. In Google Meet, share that tab and keep drawing in the editor in the same browser profile. The presentation tab displays the board and updates while you draw. Tutors can reopen saved boards from the group archive after the lesson. The editor autosaves between strokes and provides a manual save button. A stale tab asks the tutor to reopen the saved state before continuing.
 
-Run `TUTOR_PILOT_ENABLED=true npm run test:e2e -- tests/e2e/tutor-board.spec.ts tests/e2e/tutor-homework.spec.ts tests/e2e/tutor-pilot.spec.ts` on localhost. The School pilot staging workflow can run the same tutor scenarios on a build started by the runner and connected to the dedicated Frankfurt Supabase project. Select the `tutor_smoke` option when dispatching the workflow from the staging branch. It uses synthetic accounts and retains one bilingual synthetic topic for later checks.
+## Lesson recordings
+
+In the group's Recordings page, open a finished lesson and upload an MP4, WebM or MOV. MP4 with H.264 is the recommended format for playback across browsers. The browser uploads directly to the private Storage bucket. To resume an interrupted upload, select the same file again. Publish after the file has fully arrived, or retry publication on the lesson page. The tutor can remove the recording.
+
+The app limit is 50 MiB by default. Set `TUTOR_RECORDING_MAX_MIB` only within the Storage project's supported file limit. A learner needs active access to the exact group when requesting a playback URL. Already issued playback URLs work until their short expiry. No public bucket access is available.
+
+Run `TUTOR_PILOT_ENABLED=true npm run test:e2e -- tests/e2e/tutor-board.spec.ts tests/e2e/tutor-homework.spec.ts tests/e2e/tutor-pilot.spec.ts tests/e2e/tutor-recording.spec.ts` on localhost with Supabase Storage enabled. The School pilot staging workflow can run the same tutor scenarios on a build started by the runner and connected to the dedicated Frankfurt Supabase project. Select the `tutor_smoke` option when dispatching the workflow from the staging branch. It uses synthetic accounts and retains one bilingual synthetic topic for later checks.

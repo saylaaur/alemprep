@@ -34,7 +34,7 @@ jobs:
       - name: Start isolated Supabase test stack
         run: >-
           npx supabase start
-          --exclude realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+          --exclude realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       - run: npm run test:db
       - run: npm run test:db:migration
       - run: npx playwright install --with-deps chromium

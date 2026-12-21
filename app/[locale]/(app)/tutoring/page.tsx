@@ -64,6 +64,11 @@ export default async function TutoringPage({ params }: { params: Promise<{ local
                 {t(group.managed ? 'progress.groupTitle' : 'progress.personalTitle')}
               </Link>
             </Button>
+            <Button asChild variant="outline">
+              <Link href={{ pathname: '/tutoring/groups/[groupId]/recordings', params: { groupId: group.id } }} prefetch={false}>
+                {t('recording.title')}
+              </Link>
+            </Button>
             {group.managed && <Button asChild variant="outline">
               <Link href={{ pathname: '/tutoring/groups/[groupId]/boards', params: { groupId: group.id } }} prefetch={false}>
                 {t('board.archive')}
