@@ -10,6 +10,10 @@ on:
         type: choice
         default: '1000'
         options: ['10', '100', '500', '1000']
+      tutor_smoke:
+        description: Run the tutor browser scenarios against the staging database
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,7 +30,8 @@ jobs:
     environment: school-pilot-staging
     env:
       APP_ENV: pilot-staging
-      RUN_PILOT_LOAD: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pilot-load]') }}
+      RUN_PILOT_LOAD: ${{ (github.event_name == 'workflow_dispatch' && !inputs.tutor_smoke) || contains(github.event.head_commit.message, '[pilot-load]') }}
+      RUN_TUTOR_SMOKE: ${{ inputs.tutor_smoke || contains(github.event.head_commit.message, '[tutor-staging]') }}
       PILOT_STAGING_REF: ${{ vars.PILOT_STAGING_REF }}
       PILOT_STAGING_ORIGIN: ${{ vars.PILOT_STAGING_ORIGIN }}
       PILOT_STAGING_DB_URL: ${{ secrets.PILOT_STAGING_DB_URL }}
@@ -79,7 +84,16 @@ jobs:
       - name: Apply staging schema
         run: npx supabase db push --db-url "$PILOT_STAGING_DB_URL&sslrootcert=$PILOT_STAGING_DB_CA" --yes
       - run: npx playwright install --with-deps chromium
-        if: env.RUN_PILOT_LOAD == 'true'
+        if: env.RUN_PILOT_LOAD == 'true' || env.RUN_TUTOR_SMOKE == 'true'
+      - name: Verify tutor pilot against Frankfurt Supabase
+        if: env.RUN_TUTOR_SMOKE == 'true'
+        env:
+          NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3001
+          TUTOR_PILOT_ENABLED: 'true'
+          LEARNING_V1_ENABLED: 'true'
+        run: |
+          npm run build
+          npx playwright test --config playwright.tutor-staging.config.ts
       - name: Verify managed staging with synthetic learners
         if: env.RUN_PILOT_LOAD == 'true'
         env:

@@ -25,7 +25,8 @@ export const tutorDashboard = z.object({
 });
 
 export type TutorDashboard = z.infer<typeof tutorDashboard>;
-export type TutorFormResult = 'saved' | 'invalid' | 'denied' | 'missing' | 'conflict' | 'full' | 'unavailable';
+export type TutorFormResult = 'saved' | 'invalid' | 'denied' | 'missing' | 'conflict' | 'full' | 'unavailable'
+  | 'noStudents' | 'noQuestions';
 
 export const almatyLessonTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).transform((value, ctx) => {
   // The form always displays Almaty time, independent of the browser zone.

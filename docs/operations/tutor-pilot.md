@@ -2,7 +2,7 @@
 
 ## Stage and provision
 
-Apply migrations through 0053 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
+Apply migrations through 0054 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
 
 Tutors and operators first sign in through Google. A database administrator provisions their existing Auth user IDs in a trusted SQL session. School teacher status grants no tutor privileges.
 
@@ -24,4 +24,8 @@ Students can open Meet from ten minutes before the lesson starts, while the less
 - Use `npm run test:db -- tests/db/tutor-pilot.test.ts` and `TUTOR_PILOT_ENABLED=true npm run test:e2e -- tests/e2e/tutor-pilot.spec.ts` against the existing local test harness.
 - Compare the practice and teacher CSV performance on hosted staging against the previous synthetic workload using [the load instructions](school-pilot-rollout.md).
 
-The first version covers access by confirmed payment, scheduling and Meet. Homework, tutor progress reports, a whiteboard and recordings are the following implementation steps.
+## Homework
+
+Open a group's Homework page, choose an approved topic, set one to ten questions and an Almaty deadline, then publish. The publication fixes the group language, question versions and the learners whose access is active at that moment. The learner answers all questions and submits once. The tutor sees a row for each recipient with their submission date and score. Tutor homework does not write to the school practice report.
+
+Run `TUTOR_PILOT_ENABLED=true npm run test:e2e -- tests/e2e/tutor-homework.spec.ts tests/e2e/tutor-pilot.spec.ts` on localhost. The School pilot staging workflow can run the same tutor scenarios on a build started by the runner and connected to the dedicated Frankfurt Supabase project. Select the `tutor_smoke` option when dispatching the workflow from the staging branch. It uses synthetic accounts and retains one bilingual synthetic topic for later checks.

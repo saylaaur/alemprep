@@ -31,10 +31,9 @@ async function readAnonKey(): Promise<string> {
   return status.ANON_KEY;
 }
 
-async function sessionCookies(actor: TestActor): Promise<SessionCookie[]> {
-  const apiUrl = assertSafeDbTestTarget(dbTargetEnv());
+async function sessionCookies(actor: TestActor, apiOrigin: string, anonKey: string): Promise<SessionCookie[]> {
   const emitted: SessionCookie[] = [];
-  const supabase = createServerClient(apiUrl.origin, await readAnonKey(), {
+  const supabase = createServerClient(apiOrigin, anonKey, {
     cookies: {
       getAll: () => [],
       setAll: (cookies: SessionCookie[]) => emitted.push(...cookies),
@@ -44,14 +43,20 @@ async function sessionCookies(actor: TestActor): Promise<SessionCookie[]> {
     access_token: actor.accessToken,
     refresh_token: actor.refreshToken,
   });
-  if (error) throw new Error(`could not create local browser session: ${error.message}`);
-  if (emitted.length === 0) throw new Error('local browser session did not emit SSR cookies');
+  if (error) throw new Error(`could not create synthetic browser session: ${error.message}`);
+  if (emitted.length === 0) throw new Error('synthetic browser session did not emit SSR cookies');
   return emitted;
 }
 
 /** Sets the same SSR session cookie shape that the application uses in a browser. */
 export async function loginAs(page: Page, actor: TestActor): Promise<void> {
-  const cookies = await sessionCookies(actor);
+  const apiUrl = assertSafeDbTestTarget(dbTargetEnv());
+  await bindSyntheticSession(page, actor, apiUrl.origin, await readAnonKey());
+}
+
+/** Hosted callers first validate the dedicated project with createHostedPilotDbHarness. */
+export async function bindSyntheticSession(page: Page, actor: TestActor, apiOrigin: string, anonKey: string): Promise<void> {
+  const cookies = await sessionCookies(actor, apiOrigin, anonKey);
   await page.context().clearCookies();
   await page.context().addCookies(
     cookies.map(({ name, value }) => ({

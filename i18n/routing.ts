@@ -30,6 +30,8 @@ export const routing = defineRouting({
     '/settings': '/settings',
     '/teacher': '/teacher',
     '/tutoring': '/tutoring',
+    '/tutoring/groups/[groupId]/homework': '/tutoring/groups/[groupId]/homework',
+    '/tutoring/homework/[workId]': '/tutoring/homework/[workId]',
     '/teacher/groups/[groupId]': '/teacher/groups/[groupId]',
     '/join-class': '/join-class',
     '/join': '/join',

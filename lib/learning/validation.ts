@@ -142,3 +142,13 @@ export function validateSubmit(raw: unknown): SubmitInput {
   assertPayloadSize(raw);
   return submitSchema.parse(raw);
 }
+
+const homeworkAnswers = z.record(uuid, answer).refine(
+  (answers) => Object.keys(answers).length >= 1 && Object.keys(answers).length <= 10,
+);
+
+export function validateHomeworkAnswers(raw: unknown) {
+  assertSafeObjectKeys(raw);
+  assertPayloadSize(raw);
+  return homeworkAnswers.parse(raw);
+}

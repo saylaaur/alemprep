@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { createDbHarness } from '../db/helpers';
-import { loginAs } from './helpers';
+import { createTutorTestHarness } from './tutor-test-harness';
 
 test('tutor schedules a lesson, operator confirms access and KK student can open Meet', async ({ browser }) => {
   test.skip(process.env.TUTOR_PILOT_ENABLED !== 'true', 'Tutor pilot disabled');
-  const db = await createDbHarness();
+  const { db, login } = await createTutorTestHarness();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const [tutor, operator, pupil] = await Promise.all(
@@ -16,7 +15,7 @@ test('tutor schedules a lesson, operator confirms access and KK student can open
     const name = `Demo ${randomUUID().slice(0, 8)}`;
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
-    await loginAs(page, tutor);
+    await login(page, tutor);
     await page.goto('/ru/dashboard');
     await page.getByRole('link', { name: 'Мои занятия' }).click();
     await expect(page.getByRole('heading', { name: 'Кабинет репетитора' })).toBeVisible();
@@ -33,7 +32,7 @@ test('tutor schedules a lesson, operator confirms access and KK student can open
     await group.getByRole('button', { name: 'Добавить урок' }).click();
     await expect(group.getByText('Квадрат теңдеулер')).toBeVisible();
 
-    await loginAs(page, operator);
+    await login(page, operator);
     await page.goto('/ru/tutoring');
     const choice = await page.getByRole('option', { name: new RegExp(name), includeHidden: true }).getAttribute('value');
     expect(choice).toBeTruthy();
@@ -44,7 +43,7 @@ test('tutor schedules a lesson, operator confirms access and KK student can open
     await page.getByRole('button', { name: 'Подтвердить оплату' }).click();
     await expect(page.getByRole('status')).toHaveText('Сохранено.');
 
-    await loginAs(page, pupil);
+    await login(page, pupil);
     await page.goto('/kk/tutoring');
     await expect(page.getByRole('heading', { name: 'Менің сабақтарым' })).toBeVisible();
     await expect(page.getByText('Квадрат теңдеулер')).toBeVisible();
