@@ -122,27 +122,34 @@ test('lost delivery freezes the answer and retries the identical submit', async 
   expect(await db.scalar<number>('SELECT count(*)::int FROM public.attempts WHERE user_id = $1', [actor.id])).toBe(1);
 });
 
-test('a confirmed submit reports review-read failure separately from delivery loss', async ({ page }) => {
+test('checking sends the answer first and a failed review only retries the review', async ({ page }) => {
   const { actor, slug } = await lesson();
   await loginAs(page, actor);
-  await page.goto(`/ru/practice/topic/${slug}`);
+  const path = `/ru/practice/topic/${slug}`;
+  await page.goto(path);
   await page.getByRole('radio', { name: 'A four' }).click();
-  let submitted = false;
-  let reviewAborted = false;
-  await page.route(`**/ru/practice/topic/${slug}`, async (route) => {
-    const body = route.request().postData() ?? '';
-    if (route.request().method() === 'POST' && body.includes('timeSpentMs')) submitted = true;
-    if (route.request().method() === 'POST' && submitted && !body.includes('timeSpentMs') && !reviewAborted) {
-      reviewAborted = true;
-      await route.abort();
-      return;
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.endsWith('/auth/v1/user')) requests.push('auth');
+    if (pathname === path && request.method() === 'POST') {
+      requests.push(request.postData()?.includes('timeSpentMs') ? 'submit' : 'read');
     }
-    await route.continue();
+  });
+  let failedReview = false;
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() === 'POST' && !route.request().postData()?.includes('timeSpentMs') && !failedReview) {
+      failedReview = true;
+      await route.abort();
+    } else await route.continue();
   });
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await expect(page.getByText('Не удалось связаться с сервером. Повторите попытку.')).toBeVisible();
   await expect(page.getByText('Подтверждение не получено. Ответ сохранён для повторной отправки.')).toHaveCount(0);
-  expect(reviewAborted).toBe(true);
+  expect(requests).toEqual(['submit', 'read']);
+  await page.getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.getByTestId('learning-score')).toHaveText('1 / 1');
+  expect(requests).toEqual(['submit', 'read', 'read']);
   expect(await db.scalar<number>('SELECT count(*)::int FROM public.attempts WHERE user_id = $1', [actor.id])).toBe(1);
 });
 

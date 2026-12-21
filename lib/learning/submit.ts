@@ -33,7 +33,7 @@ export function createLearningSubmitService(dependencies: LearningSubmitDependen
 export function createProductionLearningSubmitService() {
   const admin = createAdminClient();
   return createLearningSubmitService({
-    actorId: async () => (await getActor())?.id ?? null,
+    actorId: async () => (await getActor({ throwOnTemporaryAuthError: true }))?.id ?? null,
     issued: createSupabaseLearningStateClient(admin),
     rpc: admin,
   });

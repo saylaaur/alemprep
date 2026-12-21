@@ -20,7 +20,7 @@ export default async function PracticeTopicPage({
 
   if (isLearningEnabled()) {
     if (locale !== 'ru' && locale !== 'kk') notFound();
-    const actor = await getActor();
+    const actor = await getActor({ throwOnTemporaryAuthError: true });
     if (!actor) redirect(`/${locale}/login`);
     const topic = await getTopicMetadata(topicSlug);
     if (!topic) notFound();

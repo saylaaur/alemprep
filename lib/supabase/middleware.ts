@@ -1,8 +1,8 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
-import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
 import ru from '@/messages/ru.json';
 import kk from '@/messages/kk.json';
+import { isTemporaryAuthError } from './auth-errors';
 
 const PROTECTED_PREFIXES = ['/dashboard', '/materials', '/videos', '/library', '/problems', '/review', '/subjects', '/full-practice', '/progress', '/settings', '/practice', '/admin', '/onboarding', '/diagnostic', '/weekly', '/teacher', '/join-class', '/join', '/visualization'];
 const AUTH_FETCH_TIMEOUT_MS = 4_000;
@@ -42,16 +42,17 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  const { data: { user }, error } = await supabase.auth.getUser();
+  // Verify the token in the proxy. Pages, actions, and exports still check
+  // the current user and permissions before accessing private data.
+  const { data, error } = await supabase.auth.getClaims();
 
   // Парсим путь без locale префикса
   const pathname = request.nextUrl.pathname;
   const isProtected = isProtectedPath(pathname);
 
-  if (isProtected && !user) {
+  if (isProtected && (error || !data?.claims.sub)) {
     const locale = pathname.match(/^\/(ru|kk)/)?.[1] ?? 'ru';
-    const status = error?.status ?? 0;
-    if (isAuthRetryableFetchError(error) || status === 429 || status >= 500) {
+    if (isTemporaryAuthError(error)) {
       // Keep protected data private and let the browser retry with its existing session.
       const messages = locale === 'kk' ? kk : ru;
       return new NextResponse(messages.auth.temporarilyUnavailable, {

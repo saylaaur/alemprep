@@ -1,8 +1,8 @@
 import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
-import { createClient } from '@/lib/supabase/server';
-import { getProfile } from '@/lib/supabase/queries';
-import { getTeacherGroups } from '@/lib/supabase/queries/teacher';
+import { isTemporaryAuthError } from '@/lib/supabase/auth-errors';
+import { getRequestAuth } from '@/lib/supabase/request-auth';
+import { getAppShellContext } from '@/lib/supabase/queries/app-shell';
 import { isPilotTopicsOnly } from '@/lib/learning/feature-flag';
 import { isLocalMode } from '@/lib/data-mode';
 import { localProfile } from '@/lib/local/profile';
@@ -26,12 +26,14 @@ export default async function AppLayout({
     );
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect(`/${locale}/login`);
-  const profile = await getProfile();
-  const groups = await getTeacherGroups();
-  const isTeacher = 'data' in groups && groups.data.groups.length > 0;
+  const [{ user, error }, { profile, isTeacher }] = await Promise.all([
+    getRequestAuth(),
+    getAppShellContext(),
+  ]);
+  if (!user) {
+    if (isTemporaryAuthError(error)) throw new Error('Authentication is temporarily unavailable');
+    redirect(`/${locale}/login`);
+  }
 
   // Жёсткий гейт на онбординг — только при СУЩЕСТВУЮЩЕМ профиле: если профиль
   // ещё не создан триггером (null), редирект сюда же зациклился бы.
@@ -40,7 +42,7 @@ export default async function AppLayout({
   }
 
   return (
-    <AppShell profile={profile} email={user?.email ?? null} isTeacher={isTeacher} topicsOnly={isPilotTopicsOnly()}>
+    <AppShell profile={profile} email={user.email ?? null} isTeacher={isTeacher} topicsOnly={isPilotTopicsOnly()}>
       {children}
     </AppShell>
   );

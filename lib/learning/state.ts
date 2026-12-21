@@ -27,7 +27,7 @@ export function createLearningStateService(dependencies: LearningStateDependenci
 export function createProductionLearningStateService() {
   const admin = createAdminClient();
   return createLearningStateService({
-    actorId: async () => (await getActor())?.id ?? null,
+    actorId: async () => (await getActor({ throwOnTemporaryAuthError: true }))?.id ?? null,
     state: createSupabaseLearningStateClient(admin, 'reload'),
     now: () => new Date(),
   });

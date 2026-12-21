@@ -1,6 +1,6 @@
 import { redirect, RedirectType } from 'next/navigation';
 import { setRequestLocale } from 'next-intl/server';
-import { createClient } from '@/lib/supabase/server';
+import { getRequestAuth } from '@/lib/supabase/request-auth';
 import { getProfile } from '@/lib/supabase/queries';
 import { updateProfileSettings } from '@/lib/supabase/profile-actions';
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
@@ -20,8 +20,7 @@ export default async function OnboardingPage({
   const requestedTopic = parseInvitePracticeTopic(classTopic);
   const practiceLocale = locale === 'kk' ? 'kk' : 'ru';
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { user } = await getRequestAuth();
   if (!user) redirect(`/${locale}/login`);
 
   const profile = await getProfile();

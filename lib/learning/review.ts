@@ -38,7 +38,7 @@ export function createLearningReviewService(dependencies: LearningReviewDependen
 export function createProductionLearningReviewService() {
   const admin = createAdminClient();
   return createLearningReviewService({
-    actorId: async () => (await getActor())?.id ?? null,
+    actorId: async () => (await getActor({ throwOnTemporaryAuthError: true }))?.id ?? null,
     review: createSupabaseLearningReviewClient(admin),
   });
 }

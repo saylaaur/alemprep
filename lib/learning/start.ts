@@ -2,6 +2,7 @@ import 'server-only';
 
 import { getActor } from '@/lib/server/actor';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { toPublicQuestion } from '@/lib/content/public-question';
 import {
   selectMockExamSessions,
   selectPairedAssessmentSession,
@@ -20,6 +21,7 @@ import {
   loadApprovedLearningVersions,
   loadRecentPracticeFamilies,
   loadStartReplay,
+  preparePracticeStart,
   startLearningRpc,
   type LearningContentClient,
   type LearningRpcClient,
@@ -28,6 +30,31 @@ import { createLearningService, startPayloadHash } from './service';
 
 type StartFailure = Exclude<LearningError, 'unauthenticated' | 'invalid-input'>;
 type StartRequest = Omit<StartInput, 'operationId'>;
+type PracticeCatalogReader = (
+  client: LearningContentClient,
+  locale: StartRequest['locale'],
+  topicSlug: string,
+) => ReturnType<typeof loadApprovedLearningVersions>;
+
+const readPracticeCatalog: PracticeCatalogReader = (client, locale, topicSlug) =>
+  loadApprovedLearningVersions(client, locale, { topicSlug });
+
+/** Share overlapping reads of the same catalog on one server instance. */
+export function createPendingPracticeCatalogReader(): PracticeCatalogReader {
+  const pending = new Map<string, ReturnType<PracticeCatalogReader>>();
+  return (client, locale, topicSlug) => {
+    const key = `${locale}:${topicSlug}`;
+    const existing = pending.get(key);
+    if (existing) return existing;
+    if (pending.size >= 32) return readPracticeCatalog(client, locale, topicSlug);
+
+    const result = readPracticeCatalog(client, locale, topicSlug).finally(() => pending.delete(key));
+    pending.set(key, result);
+    return result;
+  };
+}
+
+const readProductionPracticeCatalog = createPendingPracticeCatalogReader();
 
 function blueprintTypes(blueprint: readonly { type: QuestionType }[]): QuestionType[] {
   return [...new Set(blueprint.map((part) => part.type))];
@@ -50,6 +77,9 @@ export type LearningStartDependencies = {
   content: LearningContentClient;
   rpc: LearningRpcClient;
   now: () => Date;
+  practiceCatalog?: PracticeCatalogReader;
+  confirmPracticeFreshness?: boolean;
+  preparePractice?: (input: Parameters<typeof preparePracticeStart>[2]) => ReturnType<typeof preparePracticeStart>;
   /** Families this pupil was already issued in a topic, most recent first. */
   recentPracticeFamilies?: (input: { actorId: string; topicId: string }) => Promise<string[]>;
   /** Injectable only to keep the bounded concurrent-replay test deterministic. */
@@ -78,10 +108,11 @@ async function selectSessions(
   selectionKey: string,
   now: Date,
   recentFamilies: (topicId: string) => Promise<string[]>,
+  practiceCatalog: PracticeCatalogReader,
 ): Promise<SelectedLearningSession[] | { error: StartFailure }> {
   let candidates: ApprovedLearningVersion[];
   if (request.topicSlug) {
-    const result = await loadApprovedLearningVersions(content, request.locale, { topicSlug: request.topicSlug });
+    const result = await practiceCatalog(content, request.locale, request.topicSlug);
     if (isFailure(result)) return result;
     candidates = result;
   } else if (request.second) {
@@ -142,11 +173,15 @@ export function createLearningStartService(dependencies: LearningStartDependenci
   const service = createLearningService({
     actorId: dependencies.actorId,
     start: async ({ actorId, operationId, payloadHash, request }) => {
-      const replay = await dependencies.findReplay({ actorId, operationId, payloadHash });
-      if (isFailure(replay)) return replay;
-      if (replay) return replay;
+      const lookup = { actorId, operationId, payloadHash };
+      const prepared = request.mode === 'practice' && request.topicSlug
+        ? await dependencies.preparePractice?.({ ...lookup, topicSlug: request.topicSlug })
+        : null;
+      const start = prepared ?? await dependencies.findReplay(lookup);
+      if (start && !('recentFamilies' in start)) return start;
 
       const recentFamilies = async (topicId: string) => {
+        if (start?.recentFamilies) return start.recentFamilies;
         if (!dependencies.recentPracticeFamilies) return [];
         try {
           return await dependencies.recentPracticeFamilies({ actorId, topicId });
@@ -156,14 +191,21 @@ export function createLearningStartService(dependencies: LearningStartDependenci
       };
       const selected = await selectSessions(
         dependencies.content, request, `${actorId}:${operationId}`, dependencies.now(), recentFamilies,
+        dependencies.practiceCatalog ?? readPracticeCatalog,
       );
       if (isFailure(selected)) return selected;
       const issued = await startLearningRpc(dependencies.rpc, {
         actorId,
         operationId,
         payloadHash,
-        plan: { sessions: selected.map((session) => session.plan) },
-      });
+        // Postgres sets the deadline from the same clock that enforces it.
+        plan: {
+          sessions: selected.map(({ plan }) => {
+            const { mode, locale, topicId, subjectId, items, manifestHash, scoringVersion } = plan;
+            return { mode, locale, topicId, subjectId, items, manifestHash, scoringVersion };
+          }),
+        },
+      }, request.mode === 'practice' && dependencies.confirmPracticeFreshness === true);
       if (isFailure(issued)) {
         if (issued.error !== 'temporarily-unavailable') return issued;
         // A duplicate request can time out behind the RPC's per-operation DB
@@ -181,10 +223,21 @@ export function createLearningStartService(dependencies: LearningStartDependenci
         }
         return issued;
       }
-      // Read the issued immutable rows even on the winner path. The RPC can
-      // replay a concurrent winner with an identical expiry but different
-      // version IDs; only the stored session is authoritative for the public
-      // DTO.
+      // The database certifies a new start under the same lock as issuance.
+      // Use our immutable version only in that case. A concurrent winner may
+      // have selected a different version, so reload for every replay.
+      const [reference] = issued.sessions;
+      const version = selected[0]?.versions[0];
+      if (issued.newlyIssued && request.mode === 'practice' && version
+        && issued.sessions.length === 1 && reference?.mode === 'practice' && reference.itemIds.length === 1) {
+        const [itemId] = reference.itemIds;
+        return { sessions: [{
+          id: reference.id,
+          mode: reference.mode,
+          expiresAt: reference.expiresAt,
+          items: [{ id: itemId!, position: 0, question: toPublicQuestion(version) }],
+        }] };
+      }
       const replayedIssue = await dependencies.findReplay({ actorId, operationId, payloadHash });
       if (isFailure(replayedIssue)) return replayedIssue;
       return replayedIssue ?? { error: 'temporarily-unavailable' };
@@ -202,10 +255,13 @@ export function createProductionLearningStartService() {
   const replay = createSupabaseLearningReplayClient(admin);
   const history = createSupabasePracticeHistoryClient(admin);
   return createLearningStartService({
-    actorId: async () => (await getActor())?.id ?? null,
+    actorId: async () => (await getActor({ throwOnTemporaryAuthError: true }))?.id ?? null,
     content: createSupabaseLearningContentClient(admin),
+    practiceCatalog: readProductionPracticeCatalog,
+    confirmPracticeFreshness: true,
     rpc: admin,
     now: () => new Date(),
+    preparePractice: (input) => preparePracticeStart(admin, replay, input),
     recentPracticeFamilies: ({ actorId, topicId }) => loadRecentPracticeFamilies(history, actorId, topicId),
     findReplay: ({ actorId, operationId, payloadHash }) => loadStartReplay(replay, actorId, operationId, payloadHash),
   });

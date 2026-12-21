@@ -10,6 +10,7 @@ import {
   createSupabaseLearningReviewClient,
   createSupabaseLearningStateClient,
   loadStartReplay,
+  preparePracticeStart,
 } from '@/lib/learning/repository';
 
 type Locale = 'ru' | 'kk';
@@ -73,7 +74,7 @@ describe('L02c service integration', () => {
     actors = [];
   });
 
-  it('issues fresh practice with a server clock two seconds ahead without extending the DB time limit', async () => {
+  it('issues and replays practice using the database clock even when the app clock is a minute ahead', async () => {
     db = await createDbHarness();
     const owner = await db.actor('l02c-clock-skew');
     actors = [owner];
@@ -84,7 +85,7 @@ describe('L02c service integration', () => {
     const start = createLearningStartService({
       actorId: async () => owner.id,
       content: createSupabaseLearningContentClient(admin), rpc: admin,
-      now: () => new Date(Date.parse(databaseNow) + 2_000),
+      now: () => new Date(Date.parse(databaseNow) + 60_000),
       findReplay: ({ actorId, operationId, payloadHash }) => loadStartReplay(replay, actorId, operationId, payloadHash),
     });
     const input = { operationId: crypto.randomUUID(), locale: 'ru' as const, mode: 'practice' as const, topicSlug: seeded.topicSlug };
@@ -92,13 +93,22 @@ describe('L02c service integration', () => {
     expect(first, JSON.stringify(first)).toMatchObject({ ok: true });
     expect(await start.startLearning(input)).toEqual(first);
     expect(await db.scalar<number>('SELECT count(*)::int FROM public.sessions WHERE user_id=$1', [owner.id])).toBe(1);
-    expect(await db.scalar<boolean>("SELECT expires_at <= started_at + interval '2 hours' FROM public.sessions WHERE user_id=$1", [owner.id])).toBe(true);
+    expect(await db.scalar<boolean>("SELECT expires_at = started_at + interval '2 hours' FROM public.sessions WHERE user_id=$1", [owner.id])).toBe(true);
   });
 
   it('starts once, denies active replay after quarantine, and hides foreign state', async () => {
     db = await createDbHarness();
     const owner = await db.actor('l02c-owner');
     const other = await db.actor('l02c-other');
+    expect(await db.scalar<boolean>(
+      `SELECT NOT EXISTS (
+        SELECT 1
+        FROM (VALUES ('anon'), ('authenticated')) AS roles(name)
+        CROSS JOIN (VALUES ('public.prepare_practice_start_v1(uuid,uuid,text)'),
+          ('public.load_learning_state_v1(uuid,uuid)')) AS rpc(signature)
+        WHERE has_function_privilege(roles.name, rpc.signature, 'EXECUTE')
+      )`,
+    )).toBe(true);
     actors = [owner, other];
     const seeded = await seedApprovedPractice(db, 'kk');
     const admin = db.adminClient();
@@ -108,6 +118,7 @@ describe('L02c service integration', () => {
       content: createSupabaseLearningContentClient(admin),
       rpc: admin,
       now: () => new Date(),
+      preparePractice: (input) => preparePracticeStart(admin, replay, input),
       findReplay: ({ actorId, operationId, payloadHash }) => loadStartReplay(replay, actorId, operationId, payloadHash),
     });
     const operationId = crypto.randomUUID();
@@ -120,6 +131,12 @@ describe('L02c service integration', () => {
     if (!first.ok) throw new Error('start did not issue a session');
     const sessionId = first.value.sessions[0]?.id;
     expect(sessionId).toEqual(expect.any(String));
+    expect(await start.startLearning(input)).toEqual(first);
+    const next = { operationId: crypto.randomUUID(), payloadHash: '', topicSlug: seeded.topicSlug };
+    await expect(preparePracticeStart(admin, replay, { ...next, actorId: owner.id }))
+      .resolves.toEqual({ recentFamilies: [expect.any(String)] });
+    await expect(preparePracticeStart(admin, replay, { ...next, actorId: other.id }))
+      .resolves.toEqual({ recentFamilies: [] });
 
     await db.execute(
       `UPDATE public.question_publications SET status = 'quarantined'
@@ -138,7 +155,7 @@ describe('L02c service integration', () => {
 
     const state = createLearningStateService({
       actorId: async () => other.id,
-      state: createSupabaseLearningStateClient(admin),
+      state: createSupabaseLearningStateClient(admin, 'reload'),
     });
     await expect(state.getLearningState(sessionId)).resolves.toMatchObject({ ok: false, error: 'not-found' });
   });

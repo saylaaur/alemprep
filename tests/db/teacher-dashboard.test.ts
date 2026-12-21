@@ -9,6 +9,24 @@ describe('teacher self-study dashboard', () => {
   let db: DbHarness;
   afterEach(async () => { await db?.close(); });
 
+  it('loads only the current profile and checks live school access for navigation', async () => {
+    db = await createDbHarness();
+    const school = await seedPilotSchoolPair(db);
+    expect((await db.rpc(school.studentA, 'app_shell_context_v1', {})).data).toMatchObject({
+      profile: { id: school.studentA.id }, isTeacher: false,
+    });
+    expect((await db.rpc(school.teacherA, 'app_shell_context_v1', {})).data).toMatchObject({
+      profile: { id: school.teacherA.id }, isTeacher: true,
+    });
+    expect((await db.rpc('anon', 'app_shell_context_v1', {})).status).toBeGreaterThanOrEqual(400);
+    await db.execute('UPDATE public.group_teachers SET ended_at = now() WHERE group_id = $1', [school.groupA]);
+    expect((await db.rpc(school.teacherA, 'app_shell_context_v1', {})).data).toMatchObject({ isTeacher: false });
+    await db.execute("UPDATE public.school_memberships SET role = 'coordinator' WHERE user_id = $1", [school.teacherA.id]);
+    expect((await db.rpc(school.teacherA, 'app_shell_context_v1', {})).data).toMatchObject({ isTeacher: true });
+    await db.execute("UPDATE public.school_groups SET status = 'paused' WHERE id = $1", [school.groupA]);
+    expect((await db.rpc(school.teacherA, 'app_shell_context_v1', {})).data).toMatchObject({ isTeacher: false });
+  });
+
   it('lists only assigned active groups, blocks pupils and foreign group URLs', async () => {
     db = await createDbHarness();
     const school = await seedPilotSchoolPair(db);

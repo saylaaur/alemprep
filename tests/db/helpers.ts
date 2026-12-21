@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Pool, type PoolClient } from 'pg';
-import { assertSafeDbConnectionString, assertSafeDbTestTarget } from './test-target';
+import { assertSafeDbConnectionString, assertSafeDbTestTarget, PRODUCTION_SUPABASE_PROJECT_REF } from './test-target';
 
 const execFileAsync = promisify(execFile);
 
@@ -107,11 +107,47 @@ export async function createDbHarness(): Promise<DbHarness> {
     throw new Error('local Supabase CLI status does not match the guarded test target');
   }
   const dbUrl = assertSafeDbConnectionString(status.DB_URL);
+  return connectSyntheticDbHarness(apiUrl, dbUrl, status, 'local');
+}
 
+/** Separate entry point for the operator-provisioned, synthetic-only pilot project. */
+export async function createHostedPilotDbHarness(status: Required<LocalSupabaseStatus>, projectRef: string): Promise<DbHarness> {
+  if (process.env.APP_ENV !== 'pilot-staging' || projectRef === PRODUCTION_SUPABASE_PROJECT_REF ||
+      !/^[a-z]{20}$/.test(projectRef) || status.API_URL !== `https://${projectRef}.supabase.co`) {
+    throw new Error('invalid hosted pilot project');
+  }
+  const dbUrl = new URL(status.DB_URL);
+  const sessionPooler = /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/.test(dbUrl.hostname) &&
+    dbUrl.username === `postgres.${projectRef}`;
+  const directHost = dbUrl.hostname === `db.${projectRef}.supabase.co` && dbUrl.username === 'postgres';
+  if (dbUrl.protocol !== 'postgresql:' || dbUrl.port !== '5432' || dbUrl.pathname !== '/postgres' ||
+      dbUrl.search !== '?sslmode=verify-full' || (!sessionPooler && !directHost)) {
+    throw new Error('invalid hosted pilot PostgreSQL target');
+  }
+  const rootCert = process.env.PILOT_STAGING_DB_CA;
+  if (!rootCert) throw new Error('missing hosted pilot PostgreSQL CA');
+  dbUrl.searchParams.set('sslrootcert', rootCert);
+  for (const [key, role] of [[status.ANON_KEY, 'anon'], [status.SERVICE_ROLE_KEY, 'service_role']]) {
+    const claims = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    if (claims.ref !== projectRef || claims.role !== role) throw new Error('staging credentials do not match project');
+  }
+  const db = connectSyntheticDbHarness(new URL(status.API_URL), dbUrl, status, 'hosted');
+  try {
+    const realAccounts = await db.scalar<number>(`SELECT count(*)::int FROM auth.users
+      WHERE email IS NULL OR email NOT LIKE 'e02-%@example.test'`);
+    if (realAccounts !== 0) throw new Error('hosted pilot load requires synthetic accounts only');
+    return db;
+  } catch (error) {
+    await db.close();
+    throw error;
+  }
+}
+
+function connectSyntheticDbHarness(apiUrl: URL, dbUrl: URL, status: Required<LocalSupabaseStatus>, target: 'local' | 'hosted'): DbHarness {
   const admin = createClient(apiUrl.origin, status.SERVICE_ROLE_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const pool = new Pool({ connectionString: dbUrl.toString() });
+  const pool = new Pool({ connectionString: dbUrl.toString(), connectionTimeoutMillis: 8_000 });
   const createdUserIds: string[] = [];
   let closed = false;
 
@@ -206,11 +242,9 @@ export async function createDbHarness(): Promise<DbHarness> {
       if (closed) return;
       closed = true;
       try {
-        // Pilot assignments deliberately retain history in production. The
-        // harness deletes only its synthetic dependency graph in FK order.
-        // A dedicated transaction uses replica mode solely for this teardown:
-        // production immutability triggers correctly prohibit deleting a
-        // published assignment, while test accounts must not accumulate.
+        // Delete only this run's synthetic dependency graph in FK order.
+        // Local integration tests create immutable assignments. The hosted
+        // self-study benchmark creates none and keeps constraints enabled.
         if (createdUserIds.length > 0) {
           const tables = await pool.query<{ table_name: string }>(
             `SELECT table_name FROM information_schema.tables
@@ -224,7 +258,7 @@ export async function createDbHarness(): Promise<DbHarness> {
           const cleanup = await pool.connect();
           try {
             await cleanup.query('BEGIN');
-            await cleanup.query("SET LOCAL session_replication_role = 'replica'");
+            if (target === 'local') await cleanup.query("SET LOCAL session_replication_role = 'replica'");
             if (existingTables.has('pilot_provision_receipts')) {
               await cleanup.query(
                 `DELETE FROM public.pilot_provision_receipts WHERE operator_id = ANY($1::uuid[])`, [createdUserIds],

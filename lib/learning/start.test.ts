@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLearningStartService } from './start';
+import { createLearningStartService, createPendingPracticeCatalogReader } from './start';
 import type { LearningContentClient, LearningRpcClient } from './repository';
 
 const actorId = '11111111-1111-4111-8111-111111111111';
@@ -42,6 +42,34 @@ function rpcClient(calls: unknown[]): LearningRpcClient {
     },
   };
 }
+
+describe('pending practice catalog reads', () => {
+  it('shares only an overlapping read for the same locale and topic, then fetches again', async () => {
+    const calls: unknown[] = [];
+    let finish!: () => void;
+    const delay = new Promise<void>((resolve) => { finish = resolve; });
+    const content: LearningContentClient = {
+      async readApprovedVersions(locale, selection) {
+        calls.push([locale, selection.topicSlug]);
+        await delay;
+        return { data: null, error: 'synthetic read failure' };
+      },
+    };
+    const read = createPendingPracticeCatalogReader();
+
+    const first = read(content, 'kk', 'radicals');
+    const sameTopic = read(content, 'kk', 'radicals');
+    const otherLocale = read(content, 'ru', 'radicals');
+    const otherTopic = read(content, 'kk', 'fractions');
+    expect(sameTopic).toBe(first);
+    expect(calls).toEqual([['kk', 'radicals'], ['ru', 'radicals'], ['kk', 'fractions']]);
+
+    finish();
+    await Promise.all([first, sameTopic, otherLocale, otherTopic]);
+    await read(content, 'kk', 'radicals');
+    expect(calls).toHaveLength(4);
+  });
+});
 
 describe('learning start service', () => {
   it('checks a matching replay before consulting the mutable approved catalog', async () => {
@@ -108,6 +136,32 @@ describe('learning start service', () => {
     expect(contentCalls).toEqual([{ locale: 'kk', selection: { topicSlug: 'radicals-and-expressions' } }]);
     expect(rpcCalls).toEqual([expect.objectContaining({ name: 'start_learning_v1' })]);
     expect(replayCalls).toBe(2);
+  });
+
+  it('returns the public question for a certified fresh practice without reloading the issued session', async () => {
+    const rpcCalls: string[] = [];
+    let replayCalls = 0;
+    const service = createLearningStartService({
+      actorId: async () => actorId,
+      content: contentClient([]),
+      rpc: { async rpc(name) {
+        rpcCalls.push(name);
+        return { data: { newlyIssued: true, sessions: [
+          { id: sessionId, mode: 'practice', expiresAt: '2026-09-22T12:00:00.000Z', itemIds: [itemId] },
+        ] }, error: null };
+      } },
+      now: () => new Date('2026-09-22T10:00:00.000Z'),
+      confirmPracticeFreshness: true,
+      findReplay: async () => { replayCalls++; return null; },
+    });
+
+    const result = await service.startLearning({ operationId, locale: 'kk', mode: 'practice', topicSlug: 'radicals-and-expressions' });
+    expect(result).toMatchObject({ ok: true, value: { sessions: [{ id: sessionId, items: [
+      { id: itemId, position: 0, question: { id: versionId, locale: 'kk', body: { stem: 'Сұрақ' } } },
+    ] }] } });
+    expect(JSON.stringify(result)).not.toContain('correct');
+    expect(rpcCalls).toEqual(['start_learning_with_freshness_v1']);
+    expect(replayCalls).toBe(1);
   });
 
   it('passes the pupil practice history of the topic to selection and survives a failed read', async () => {

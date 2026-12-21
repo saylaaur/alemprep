@@ -41,6 +41,7 @@ The app uses TypeScript, Next.js, React, Tailwind CSS, and Supabase Auth and Pos
 ## Guides
 
 - [School pilot](docs/product/school-pilot.md)
+- [School pilot rollout and capacity testing](docs/operations/school-pilot-rollout.md)
 - [Content workflow](docs/operations/content.md)
 - [Video lessons](docs/development/video-lessons.md) and [library rollout](docs/operations/books-and-reminders.md)
 - [Releases and recovery](docs/operations/releases.md)
