@@ -38,7 +38,7 @@ test('learner opens homework and Meet from live RU and KK tutoring notices', asy
     await expect(page.getByRole('heading', { name: newTitle })).toBeVisible();
     await page.getByRole('radio', { name: 'A 4' }).click();
     await page.getByRole('button', { name: 'Сдать домашку' }).click();
-    await expect(page.getByRole('status')).toContainText('Сдано');
+    await expect(page.getByRole('status')).toContainText('Работа сдана');
 
     await page.goto('/kk/tutoring');
     const kk = page.getByRole('region', { name: 'Хабарландырулар' });
