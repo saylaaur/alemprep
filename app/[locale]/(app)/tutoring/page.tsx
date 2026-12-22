@@ -4,6 +4,7 @@ import { getFormatter, getTranslations, setRequestLocale } from 'next-intl/serve
 import { notFound, redirect } from 'next/navigation';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { TutorForm } from '@/components/tutoring/TutorForm';
+import { TutorNotifications } from '@/components/tutoring/TutorNotifications';
 import { Button } from '@/components/ui/button';
 import { Link } from '@/i18n/routing';
 import { getRequestAuth } from '@/lib/supabase/request-auth';
@@ -44,6 +45,7 @@ export default async function TutoringPage({ params }: { params: Promise<{ local
     <PageHeader title={title} subtitle={t('timezone')} />
     <div className="mx-auto grid max-w-5xl gap-5 p-4 sm:p-6 lg:p-8">
       {error || !dashboard.success ? <p className={card} role="alert">{t('result.unavailable')}</p> : <>
+        {dashboard.data.groups.some((group) => !group.managed) && <TutorNotifications locale={locale} />}
         {dashboard.data.groups.length === 0 && (dashboard.data.canTutor || !dashboard.data.canOperate) &&
           <p className={card}>{dashboard.data.canTutor ? t('noTutorGroups') : t('noGroups')}</p>}
         {dashboard.data.groups.map((group) => <section key={group.id} className={card}>

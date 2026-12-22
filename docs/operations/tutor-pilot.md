@@ -2,7 +2,7 @@
 
 ## Stage and provision
 
-Apply migrations through 0058 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
+Apply migrations through 0060 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
 
 Tutors and operators first sign in through Google. A database administrator provisions their existing Auth user IDs in a trusted SQL session. School teacher status grants no tutor privileges.
 
@@ -29,6 +29,12 @@ Students can open Meet from ten minutes before the lesson starts, while the less
 Open a group's Homework page, choose an approved topic, set one to ten questions and an Almaty deadline, then publish. The publication fixes the group language, question versions and the learners whose access is active at that moment. The learner answers all questions and submits once. The tutor sees a row for each recipient with their submission date and score. Tutor homework does not write to the school practice report.
 
 The group progress page combines attendance and homework for 7, 30 or 90 days. Attendance follows the lesson start time and keeps unmarked lessons separate from absences. Homework follows the date of issue, and scores sum earned and possible points for submitted work. Tutors can select an assignment in the same table to see each learner's submission status and score. The table includes active learners and former members with attendance or assigned work in the period. Learners with access see their own homework totals and their latest 30 assignments in the period. The combined report requires migration `0059`.
+
+## Learner notifications
+
+Learners with active access see notifications on My Lessons in Russian or Kazakh. The panel reads new homework as soon as it has been assigned and appears on the next refresh, within a minute while the tab is visible. A deadline reminder replaces the new assignment notice in the final 24 hours. Recently published work shows the new assignment notice first for up to 15 minutes or half the time to its deadline, whichever is shorter. Submitted and expired work disappears from the panel.
+
+The lesson reminder appears when the 10-minute Meet join window opens and stays available until the lesson ends or is cancelled. The join action uses the same access-checked Meet link as the schedule. A learner can hide a notification across devices without hiding a later deadline reminder. These are in-app notifications and require no cron or external messaging setup.
 
 ## Lesson board
 

@@ -46,8 +46,9 @@ test('tutor schedules a lesson, operator confirms access and KK student can open
     await login(page, pupil);
     await page.goto('/kk/tutoring');
     await expect(page.getByRole('heading', { name: 'Менің сабақтарым' })).toBeVisible();
-    await expect(page.getByText('Квадрат теңдеулер')).toBeVisible();
-    const link = await page.getByRole('link', { name: 'Meet арқылы қосылу' }).getAttribute('href');
+    const schedule = page.locator('section').filter({ has: page.getByRole('heading', { name }) });
+    await expect(schedule.getByText('Квадрат теңдеулер')).toBeVisible();
+    const link = await schedule.getByRole('link', { name: 'Meet арқылы қосылу' }).getAttribute('href');
     const response = await page.request.get(link!, { maxRedirects: 0 });
     expect(response.status()).toBe(303);
     expect(response.headers().location).toBe('https://meet.google.com/abc-defg-hij');

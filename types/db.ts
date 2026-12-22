@@ -426,6 +426,8 @@ export type Database = {
     Views: Record<string, never>;
     Functions: {
       tutor_dashboard_v1: { Args: Record<string, never>; Returns: unknown };
+      tutor_notifications_v1: { Args: Record<string, never>; Returns: unknown };
+      tutor_dismiss_notification_v1: { Args: { target_kind: string; target_id: string }; Returns: undefined };
       tutor_attendance_group_v1: { Args: { target_group: string }; Returns: unknown };
       tutor_attendance_lesson_v1: { Args: { target_lesson: string }; Returns: unknown };
       tutor_save_attendance_v1: {
