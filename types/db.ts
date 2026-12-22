@@ -451,6 +451,7 @@ export type Database = {
         Returns: unknown;
       };
       tutor_homework_group_v1: { Args: { target_group: string }; Returns: unknown };
+      tutor_group_progress_v1: { Args: { target_group: string; period_days: number; target_homework: string | null }; Returns: unknown };
       tutor_homework_progress_v1: { Args: { target_group: string; period_days: number }; Returns: unknown };
       tutor_publish_homework_v1: {
         Args: { work_id: string; target_group: string; topic: string; work_title: string; question_limit: number; work_due_at: string };

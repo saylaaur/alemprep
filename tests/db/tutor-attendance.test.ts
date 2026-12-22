@@ -51,6 +51,14 @@ test('attendance snapshots the eligible pupils and rejects stale and foreign edi
     expect((await db.rpc(tutor, 'tutor_attendance_lesson_v1', lesson)).data).toMatchObject({
       revision: 2, students: [{ id: pupil.id, status: 'absent' }],
     });
+    const progress = { ...group, period_days: 7, target_homework: null };
+    expect((await db.rpc(otherTutor, 'tutor_group_progress_v1', progress)).data).toBeNull();
+    expect((await db.rpc(tutor, 'tutor_group_progress_v1', progress)).data).toMatchObject({
+      students: expect.arrayContaining([
+        expect.objectContaining({ id: pupil.id, active: false, assigned: 0, attendance: { present: 0, absent: 1, unmarked: 0 } }),
+        expect.objectContaining({ id: late.id, active: true, assigned: 0, attendance: { present: 0, absent: 0, unmarked: 0 } }),
+      ]),
+    });
   } finally {
     await db.close();
   }

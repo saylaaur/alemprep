@@ -4,7 +4,7 @@ export const attendanceStatus = z.enum(['unmarked', 'present', 'absent']);
 export type AttendanceStatus = z.infer<typeof attendanceStatus>;
 const time = z.iso.datetime({ offset: true });
 const revision = z.number().int().nonnegative();
-const counts = z.object({
+export const attendanceCounts = z.object({
   present: z.number().int().nonnegative(),
   absent: z.number().int().nonnegative(),
   unmarked: z.number().int().nonnegative(),
@@ -26,6 +26,6 @@ export const lessonAttendance = z.object({
 export type AttendanceStudent = z.infer<typeof lessonAttendance>['students'][number];
 export const groupAttendance = z.object({
   name: z.string(), managed: z.boolean(), lessons: z.array(z.object({
-    id: z.uuid(), title: z.string(), startsAt: time, totals: counts.nullable(), ownStatus: attendanceStatus.nullable(),
+    id: z.uuid(), title: z.string(), startsAt: time, totals: attendanceCounts.nullable(), ownStatus: attendanceStatus.nullable(),
   })),
 });

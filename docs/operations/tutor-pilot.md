@@ -28,7 +28,7 @@ Students can open Meet from ten minutes before the lesson starts, while the less
 
 Open a group's Homework page, choose an approved topic, set one to ten questions and an Almaty deadline, then publish. The publication fixes the group language, question versions and the learners whose access is active at that moment. The learner answers all questions and submits once. The tutor sees a row for each recipient with their submission date and score. Tutor homework does not write to the school practice report.
 
-The group progress page counts assigned, submitted, pending and overdue homework for the selected issuance period. Scores sum earned and possible points only on submitted work. Tutors see active learners and recipients with work in the period, including former group members. Learners with access see their own totals and their latest 30 assignments in the period.
+The group progress page combines attendance and homework for 7, 30 or 90 days. Attendance follows the lesson start time and keeps unmarked lessons separate from absences. Homework follows the date of issue, and scores sum earned and possible points for submitted work. Tutors can select an assignment in the same table to see each learner's submission status and score. The table includes active learners and former members with attendance or assigned work in the period. Learners with access see their own homework totals and their latest 30 assignments in the period. The combined report requires migration `0059`.
 
 ## Lesson board
 

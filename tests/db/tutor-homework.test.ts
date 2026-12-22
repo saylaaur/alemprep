@@ -57,6 +57,22 @@ test('homework snapshots its locale and roster, protects private items, and keep
         expect.objectContaining({ id: late.id, active: true, assigned: 0, submitted: 0 }),
       ]),
     });
+    const selected = { ...progressArgs, target_homework: work.work_id };
+    expect([401, 403, 404]).toContain((await db.rpc('anon', 'tutor_group_progress_v1', selected)).status);
+    expect((await db.rpc(operator, 'tutor_group_progress_v1', selected)).data).toBeNull();
+    expect((await db.rpc(learner, 'tutor_group_progress_v1', selected)).data).toBeNull();
+    const personal = (await db.rpc(late, 'tutor_group_progress_v1', selected)).data;
+    expect(personal).toMatchObject({ managed: false, students: [], history: [] });
+    expect(personal).not.toHaveProperty('workOptions');
+    expect((await db.rpc(tutor, 'tutor_group_progress_v1', selected)).data).toMatchObject({
+      selectedWorkId: work.work_id,
+      students: expect.arrayContaining([
+        expect.objectContaining({ id: learner.id, active: false, selectedResult: { status: 'submitted', points: 1, possible: 1 } }),
+        expect.objectContaining({ id: late.id, selectedResult: { status: 'notAssigned', points: null, possible: null } }),
+      ]),
+    });
+    expect((await db.rpc(tutor, 'tutor_group_progress_v1', { ...selected, target_homework: randomUUID() })).data)
+      .toMatchObject({ selectedWorkId: null });
   } finally {
     await db.close();
   }

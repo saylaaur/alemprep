@@ -25,6 +25,18 @@ for (const locale of ['ru', 'kk'] as const) {
         });
         expect(grant.status).toBe(200);
       }
+      await db.execute("UPDATE public.tutor_access_grants SET starts_at = now() - interval '12 days' WHERE group_id = $1", [group.data]);
+      const lesson = await db.scalar<string>(`INSERT INTO public.tutor_lessons (group_id, title, starts_at, ends_at, meet_url)
+        VALUES ($1, 'Synthetic marked lesson', now() - interval '2 hours', now() - interval '1 hour', 'https://meet.google.com/abc-defg-hij')
+        RETURNING id`, [group.data]);
+      await db.execute(`INSERT INTO public.tutor_lessons (group_id, title, starts_at, ends_at, meet_url)
+        VALUES ($1, 'Synthetic unmarked lesson', now() - interval '10 days',
+          now() - interval '10 days' + interval '1 hour', 'https://meet.google.com/abc-defg-hij')`, [group.data]);
+      expect((await db.rpc(tutor, 'tutor_save_attendance_v1', {
+        target_lesson: lesson, expected_revision: 0, marks: [
+          { id: learner.id, status: 'present' }, { id: pending.id, status: 'absent' },
+        ],
+      })).data).toEqual({ status: 'saved', revision: 1 });
       const topic = await seedTutorHomeworkTopic(db, hosted);
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
@@ -80,12 +92,27 @@ for (const locale of ['ru', 'kk'] as const) {
       await expect(page.getByRole('row', { name: /Synthetic B/ })).toContainText('Не сдано');
       await page.goto('/ru/tutoring');
       await page.getByRole('link', { name: 'Прогресс группы' }).click();
-      await expect(page.getByRole('row', { name: /Synthetic A/ })).toContainText('Сдано 1 из 2');
-      await expect(page.getByRole('row', { name: /Synthetic A/ })).toContainText('Просрочено 1');
-      await expect(page.getByRole('row', { name: /Synthetic B/ })).toContainText('Сдано 0 из 2');
+      const learnerRow = page.getByRole('row', { name: /Synthetic A/ });
+      const pendingRow = page.getByRole('row', { name: /Synthetic B/ });
+      await expect(learnerRow).toContainText('Сдано 1 из 2');
+      await expect(learnerRow).toContainText('Просрочено 1');
+      await expect(learnerRow).toContainText('Присутствовал: 1');
+      await expect(learnerRow).toContainText('Без отметки: 1');
+      await expect(pendingRow).toContainText('Сдано 0 из 2');
+      await expect(pendingRow).toContainText('Пропустил: 1');
       await page.getByRole('link', { name: '7 дн.', exact: true }).click();
-      await expect(page.getByRole('row', { name: /Synthetic A/ })).toContainText('Сдано 1 из 1');
-      await expect(page.getByRole('row', { name: /Synthetic B/ })).toContainText('Сдано 0 из 1');
+      await expect(learnerRow).toContainText('Сдано 1 из 1');
+      await expect(learnerRow).not.toContainText('Без отметки');
+      await expect(pendingRow).toContainText('Сдано 0 из 1');
+
+      if (locale === 'kk') await page.goto(page.url().replace('/ru/tutoring', '/kk/tutoring'));
+      const selection = page.getByRole('combobox', { name: locale === 'ru' ? 'Результаты по работе' : 'Тапсырма нәтижелері' });
+      await selection.selectOption(path.split('/').at(-1)!);
+      await page.getByRole('button', { name: locale === 'ru' ? 'Показать' : 'Көрсету', exact: true }).click();
+      await expect(learnerRow).toContainText(locale === 'ru' ? 'Сдано' : 'Тапсырылды');
+      await expect(learnerRow).toContainText(locale === 'ru' ? '1 / 1' : '0 / 1');
+      await expect(pendingRow).toContainText(locale === 'ru' ? 'Ожидается сдача' : 'Тапсыру керек');
+      await expect(pendingRow).toContainText(locale === 'ru' ? 'Пропустил: 1' : 'Қатыспаған: 1');
     } finally {
       await context.close();
       await db.close();
