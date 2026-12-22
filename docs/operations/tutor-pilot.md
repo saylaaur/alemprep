@@ -2,7 +2,7 @@
 
 ## Stage and provision
 
-Apply migrations through 0057 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
+Apply migrations through 0058 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
 
 Tutors and operators first sign in through Google. A database administrator provisions their existing Auth user IDs in a trusted SQL session. School teacher status grants no tutor privileges.
 
@@ -40,4 +40,8 @@ In the group's Recordings page, open a finished lesson and upload an MP4, WebM o
 
 The app limit is 50 MiB by default. Set `TUTOR_RECORDING_MAX_MIB` only within the Storage project's supported file limit. A learner needs active access to the exact group when requesting a playback URL. Already issued playback URLs work until their short expiry. No public bucket access is available.
 
-Run `TUTOR_PILOT_ENABLED=true npm run test:e2e -- tests/e2e/tutor-board.spec.ts tests/e2e/tutor-homework.spec.ts tests/e2e/tutor-pilot.spec.ts tests/e2e/tutor-recording.spec.ts` on localhost with Supabase Storage enabled. The School pilot staging workflow can run the same tutor scenarios on a build started by the runner and connected to the dedicated Frankfurt Supabase project. Select the `tutor_smoke` option when dispatching the workflow from the staging branch. It uses synthetic accounts and retains one bilingual synthetic topic for later checks.
+## Lesson attendance
+
+From a started lesson, open its attendance form. The roster is based on who had group access at the scheduled start and is fixed when the tutor first saves a mark. Tutors can correct marks from the group's attendance history after class. Pupils see their own history while they have access. An empty mark means that the tutor has yet to record attendance. Attendance is recorded manually in AlemPrep.
+
+Run `TUTOR_PILOT_ENABLED=true npm run test:e2e -- tests/e2e/tutor-*.spec.ts` on localhost with Supabase Storage enabled. The School pilot staging workflow can run the same tutor scenarios on a build started by the runner and connected to the dedicated Frankfurt Supabase project. Select the `tutor_smoke` option when dispatching the workflow from the staging branch. It uses synthetic accounts and retains one bilingual synthetic topic for later checks.

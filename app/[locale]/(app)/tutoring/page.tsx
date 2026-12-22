@@ -38,6 +38,7 @@ export default async function TutoringPage({ params }: { params: Promise<{ local
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Almaty',
   });
   const paymentInput = <input name="reference" className={control} required minLength={3} maxLength={80} autoComplete="off" />;
+  const now = Date.now();
 
   return <>
     <PageHeader title={title} subtitle={t('timezone')} />
@@ -69,6 +70,11 @@ export default async function TutoringPage({ params }: { params: Promise<{ local
                 {t('recording.title')}
               </Link>
             </Button>
+            <Button asChild variant="outline">
+              <Link href={{ pathname: '/tutoring/groups/[groupId]/attendance', params: { groupId: group.id } }} prefetch={false}>
+                {t(group.managed ? 'attendance.title' : 'attendance.personalTitle')}
+              </Link>
+            </Button>
             {group.managed && <Button asChild variant="outline">
               <Link href={{ pathname: '/tutoring/groups/[groupId]/boards', params: { groupId: group.id } }} prefetch={false}>
                 {t('board.archive')}
@@ -94,6 +100,11 @@ export default async function TutoringPage({ params }: { params: Promise<{ local
                 {group.managed && <Button asChild variant="outline" size="sm">
                   <Link href={{ pathname: '/tutoring/lessons/[lessonId]/board', params: { lessonId: lesson.id } }} prefetch={false}>
                     {t('board.open')}
+                  </Link>
+                </Button>}
+                {group.managed && Date.parse(lesson.startsAt) <= now && <Button asChild variant="outline" size="sm">
+                  <Link href={{ pathname: '/tutoring/lessons/[lessonId]/attendance', params: { lessonId: lesson.id } }} prefetch={false}>
+                    {t('attendance.mark')}
                   </Link>
                 </Button>}
                 {group.managed && <details className="rounded-xl px-2 py-1 text-sm">
