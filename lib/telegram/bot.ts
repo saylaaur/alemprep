@@ -2,6 +2,7 @@ import 'server-only';
 
 import { timingSafeEqual } from 'node:crypto';
 import { isContentEnabled, isLocalMode } from '@/lib/data-mode';
+import { isTutorPilotEnabled } from '@/lib/tutoring/access';
 
 /**
  * Telegram Bot API. Ключи — только из переменных окружения сервера:
@@ -10,9 +11,13 @@ import { isContentEnabled, isLocalMode } from '@/lib/data-mode';
  *   NEXT_PUBLIC_TELEGRAM_BOT_USERNAME — имя бота без @ (для ссылки t.me/…)
  */
 export function telegramConfigured(): boolean {
-  return !isLocalMode() && isContentEnabled() && Boolean(
+  return !isLocalMode() && (isContentEnabled() || tutorTelegramEnabled()) && Boolean(
     process.env.TELEGRAM_BOT_TOKEN?.trim() && botUsername() && process.env.TELEGRAM_WEBHOOK_SECRET?.trim()
   );
+}
+
+export function tutorTelegramEnabled(): boolean {
+  return isTutorPilotEnabled() && Boolean(process.env.TUTOR_TELEGRAM_CRON_SECRET?.trim());
 }
 
 export function botUsername(): string | null {
@@ -27,7 +32,7 @@ export function safeEqual(given: string | null, expected: string | undefined): b
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export type SendResult = { ok: true } | { ok: false; blocked: boolean };
+export type SendResult = { ok: true } | { ok: false; blocked: boolean; retryAfterSeconds?: number };
 
 /** Отправить сообщение. blocked — пользователь остановил бота (403), привязку можно удалить. */
 export async function sendTelegramMessage(
@@ -47,6 +52,13 @@ export async function sendTelegramMessage(
       signal: AbortSignal.timeout(8000),
     });
     if (res.ok) return { ok: true };
+    if (res.status === 429) {
+      const payload = await res.json().catch(() => null) as { parameters?: { retry_after?: unknown } } | null;
+      const retryAfter = payload?.parameters?.retry_after;
+      const retryAfterSeconds = typeof retryAfter === 'number' && Number.isSafeInteger(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter, 86400) : 60;
+      return { ok: false, blocked: false, retryAfterSeconds };
+    }
     return { ok: false, blocked: res.status === 403 };
   } catch {
     return { ok: false, blocked: false };

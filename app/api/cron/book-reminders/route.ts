@@ -5,6 +5,7 @@ import { runBookReminders, type ReminderTarget } from '@/lib/telegram/reminders'
 import type { ReminderBook } from '@/lib/telegram/messages';
 import { daysBetween } from '@/lib/books/schedule';
 import { localDateStr } from '@/lib/streak';
+import { isContentEnabled } from '@/lib/data-mode';
 import type { Locale } from '@/types/db';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
   const auth = req.headers.get('authorization');
   const token = auth?.startsWith('Bearer ') ? auth.slice(7) : null;
   if (!safeEqual(token, process.env.CRON_SECRET?.trim())) return NextResponse.json({ ok: false }, { status: 401 });
-  if (!telegramConfigured()) return NextResponse.json({ ok: true, skipped: 'telegram-not-configured' });
+  if (!isContentEnabled() || !telegramConfigured()) return NextResponse.json({ ok: true, skipped: 'telegram-not-configured' });
 
   const admin = createAdminClient();
   const site = (process.env.NEXT_PUBLIC_SITE_URL ?? '').replace(/\/+$/, '');

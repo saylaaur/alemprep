@@ -2,7 +2,7 @@
 
 ## Stage and provision
 
-Apply migrations through 0060 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
+Apply migrations through 0061 on an isolated Supabase project. In the matching AlemPrep deployment set the server environment variable `TUTOR_PILOT_ENABLED=true`. The entry point is `/ru/tutoring` or `/kk/tutoring`.
 
 Tutors and operators first sign in through Google. A database administrator provisions their existing Auth user IDs in a trusted SQL session. School teacher status grants no tutor privileges.
 
@@ -35,6 +35,16 @@ The group progress page combines attendance and homework for 7, 30 or 90 days. A
 Learners with active access see notifications on My Lessons in Russian or Kazakh. The panel reads new homework as soon as it has been assigned and appears on the next refresh, within a minute while the tab is visible. A deadline reminder replaces the new assignment notice in the final 24 hours. Recently published work shows the new assignment notice first for up to 15 minutes or half the time to its deadline, whichever is shorter. Submitted and expired work disappears from the panel.
 
 The lesson reminder appears when the 10-minute Meet join window opens and stays available until the lesson ends or is cancelled. The join action uses the same access-checked Meet link as the schedule. A learner can hide a notification across devices without hiding a later deadline reminder. These are in-app notifications and require no cron or external messaging setup.
+
+### Telegram delivery
+
+Learners who linked the bot in Settings receive lesson and homework reminders in the language of their profile. The lesson message uses the same 10-minute join window as the app. New assignments can be delivered for up to 30 minutes after publication. The deadline message goes out in the final 24 hours, with the same initial window for newly assigned work as in the app. The worker checks current access and skips finished or cancelled work. Telegram buttons go through AlemPrep and keep the destination through sign-in. Use Settings or `/stop` to unlink the bot.
+
+1. Enable the tutoring pilot and configure the deployment with the [existing Telegram bot variables](books-and-reminders.md) and a dedicated random `TUTOR_TELEGRAM_CRON_SECRET` of at least 32 characters. Set `NEXT_PUBLIC_SITE_URL` to the learner-facing HTTPS origin.
+2. In the matching Supabase project's Vault, set `tutor_telegram_origin` to that origin without a trailing slash and `tutor_telegram_cron_secret` to the same credential. Run [the scheduling SQL](../../supabase/snippets/tutor-telegram-cron.sql) as the project administrator. The named job runs every minute. A protected deployment needs to accept the scheduler's request as well as the worker's bearer credential.
+3. Check the job status in Supabase Cron and the aggregate worker response. To pause delivery, disable the `alemprep-tutor-telegram` job. Restrict database logins because pg_net carries the scheduler credential while the HTTP request is queued.
+
+Each notification is claimed once per learner and event. An explicit Telegram rate limit can be retried up to five attempts within the delivery window. An interrupted or ambiguous send stays claimed because a subsequent attempt could duplicate a message that Telegram already delivered. Staging's browser suite invokes the worker with linked synthetic pupils and captures the Bot API payload in the runner.
 
 ## Lesson board
 

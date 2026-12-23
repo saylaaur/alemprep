@@ -91,6 +91,7 @@ jobs:
           NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3001
           TUTOR_PILOT_ENABLED: 'true'
           LEARNING_V1_ENABLED: 'true'
+          TUTOR_TELEGRAM_FIXTURE_LOG: ${{ runner.temp }}/tutor-telegram-fixture.jsonl
         run: |
           npm run build
           npx playwright test --config playwright.tutor-staging.config.ts
