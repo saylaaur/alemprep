@@ -70,7 +70,9 @@ test('scheduled Telegram messages reach linked pupils and open protected lessons
 
     const signIn = await request.get(button(work).url, { maxRedirects: 0 });
     expect(signIn.status()).toBe(307);
-    expect(new URL(signIn.headers().location).searchParams.get('next')).toBe(`/ru/tutoring/homework/${workId}`);
+    const loginUrl = new URL(signIn.headers().location, button(work).url);
+    expect(loginUrl.pathname).toBe('/ru/login');
+    expect(loginUrl.searchParams.get('next')).toBe(`/ru/tutoring/homework/${workId}`);
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
