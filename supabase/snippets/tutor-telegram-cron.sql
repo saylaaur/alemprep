@@ -1,9 +1,6 @@
--- In the selected project's Vault, set tutor_telegram_origin and tutor_telegram_cron_secret first.
+-- Apply migration 0062, then set tutor_telegram_origin and tutor_telegram_cron_secret in Vault.
 -- The secret must match TUTOR_TELEGRAM_CRON_SECRET on that AlemPrep deployment.
 BEGIN;
-
-CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
-CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;
 
 DO $$
 BEGIN
