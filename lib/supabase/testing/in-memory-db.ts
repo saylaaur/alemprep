@@ -78,6 +78,14 @@ function builder(state: InMemoryState, table: string) {
   const api = {
     select: () => api,
     insert: (p: Row | Row[]) => ((op = 'insert'), (payload = p), api),
+    // upsert с ignoreDuplicates: вставить, если строки с таким первичным ключом ещё нет.
+    upsert: (p: Row, opts?: { onConflict?: string }) => {
+      const key = opts?.onConflict ?? 'id';
+      const exists = rows().some((r) => r[key] === p[key]);
+      op = exists ? 'select' : 'insert';
+      payload = p;
+      return api;
+    },
     update: (p: Row) => ((op = 'update'), (payload = p), api),
     delete: () => ((op = 'delete'), api),
     eq: (c: string, v: unknown) => (eqs.push([c, v]), api),
@@ -133,7 +141,7 @@ const rpcHandlers: Record<string, (state: InMemoryState, args: Record<string, un
     const rows = (state.store.ai_usage ??= []);
     const existing = rows.find((row) => row.user_id === userId && row.usage_date === usageDate);
     // Держим лимит синхронно с SQL-функцией из 0021 и AI_DAILY_LIMIT.
-    const dailyLimit = 5;
+    const dailyLimit = 10; // как в 0047_ai_tutor_bank.sql
     if (existing) {
       const count = Number(existing.count);
       if (count >= dailyLimit) return null;
@@ -142,6 +150,11 @@ const rpcHandlers: Record<string, (state: InMemoryState, args: Record<string, un
     }
     rows.push({ user_id: userId, usage_date: usageDate, count: 1 });
     return 1;
+  },
+  touch_tutor_answer: (state, args) => {
+    const row = (state.store.tutor_answers ??= []).find((r) => r.cache_key === args.p_cache_key);
+    if (row) row.hits = Number(row.hits ?? 0) + 1;
+    return null;
   },
   get_ai_global_usage_count: (state) => {
     const rows = (state.store.ai_global_usage ??= []) as unknown as AiGlobalUsageRow[];

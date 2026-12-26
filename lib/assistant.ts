@@ -6,8 +6,8 @@
 
 import type { Explanation, MatchingBody, MultiBody, QuestionBody, QuestionType, SingleBody } from '@/types/db';
 
-/** Базовая дневная норма запросов к ИИ-ассистенту — каждому поровну (v1, без бонусов). */
-export const AI_DAILY_LIMIT = 5;
+/** Бесплатная дневная норма запросов к ИИ (помощник и репетитор вместе); синхронно с 0047_ai_tutor_bank.sql. */
+export const AI_DAILY_LIMIT = 10;
 
 /**
  * Глобальный дневной потолок запросов ко всем ученикам разом — предохранитель

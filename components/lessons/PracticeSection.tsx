@@ -17,6 +17,7 @@ export function PracticeSection({
   onAnswer,
   labels,
   completionAction,
+  renderBelow,
 }: {
   problems: ResolvedQuestion[];
   progress: LessonProgress;
@@ -24,6 +25,8 @@ export function PracticeSection({
   onAnswer: (id: string, index: number) => void;
   labels: LessonLabels['practice'];
   completionAction?: ReactNode;
+  /** Дополнительный блок под текущей задачей (например, ИИ-репетитор); получает задачу и ответ ученика. */
+  renderBelow?: (question: ResolvedQuestion, selected: number | undefined) => ReactNode;
 }) {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -214,6 +217,8 @@ export function PracticeSection({
           matchHint={labels.matchHint}
         />
       </div>
+
+      {renderBelow?.(q, selected)}
 
       {!closed && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

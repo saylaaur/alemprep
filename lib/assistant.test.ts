@@ -32,8 +32,8 @@ const singleQuestion = {
 };
 
 describe('AI_DAILY_LIMIT', () => {
-  it('равен 5 — базовая дневная норма из v1', () => {
-    expect(AI_DAILY_LIMIT).toBe(5);
+  it('равен 10 — бесплатная дневная норма (синхронно с 0047_ai_tutor_bank.sql)', () => {
+    expect(AI_DAILY_LIMIT).toBe(10);
   });
 });
 

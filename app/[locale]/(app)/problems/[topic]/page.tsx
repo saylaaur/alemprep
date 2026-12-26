@@ -57,6 +57,7 @@ export default async function TopicProblemsPage({
         problems={problems}
         labels={labels}
         activityUrl={isLocalMode() ? '/api/local/activity' : undefined}
+        tutorEnabled={!isLocalMode() && !!actor && process.env.NEXT_PUBLIC_AI_TUTOR_ENABLED === 'true'}
       />
     </div>
   );
